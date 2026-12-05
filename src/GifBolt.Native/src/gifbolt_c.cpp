@@ -213,13 +213,12 @@ extern "C"
         catch (const std::exception& ex)
         {
             // Store error message in thread-local storage
-            strncpy_s(g_lastError, sizeof(g_lastError), ex.what(), sizeof(g_lastError) - 1);
-            g_lastError[sizeof(g_lastError) - 1] = '\0';
+            std::snprintf(g_lastError, sizeof(g_lastError), "%s", ex.what());
             return nullptr;
         }
         catch (...)
         {
-            strncpy_s(g_lastError, sizeof(g_lastError), "Unknown error", sizeof(g_lastError) - 1);
+            std::snprintf(g_lastError, sizeof(g_lastError), "%s", "Unknown error");
             return nullptr;
         }
     }
@@ -542,7 +541,7 @@ extern "C"
             // Get frame dimensions to calculate byte count
             const GifFrame& f = ptr->GetFrame(static_cast<uint32_t>(index));
             size_t sizeInBytes = f.pixels.size() * sizeof(uint32_t);
-            
+
             // Create a pixel buffer with the BGRA data
             auto pixelBuf = new PixelBuffer(sizeInBytes);
             if (!pixelBuf)
@@ -608,7 +607,7 @@ extern "C"
             }
 
             size_t sizeInBytes = static_cast<size_t>(actualWidth) * actualHeight * 4;
-            
+
             // Create a pixel buffer with the scaled BGRA data
             auto pixelBuf = new PixelBuffer(sizeInBytes);
             if (!pixelBuf)
@@ -857,8 +856,8 @@ extern "C"
         auto* dec = reinterpret_cast<GifDecoder*>(decoder);
 #ifdef _WIN32
         char dbgMsg[256];
-        sprintf_s(dbgMsg, sizeof(dbgMsg), 
-            "[gb_decoder_get_native_texture_ptr] decoder handle=%p, dec ptr=%p, frameIndex=%d\n", 
+        sprintf_s(dbgMsg, sizeof(dbgMsg),
+            "[gb_decoder_get_native_texture_ptr] decoder handle=%p, dec ptr=%p, frameIndex=%d\n",
             decoder, dec, frameIndex);
         OutputDebugStringA(dbgMsg);
 #endif
@@ -1019,7 +1018,7 @@ extern "C"
     GB_API int gb_decoder_compute_repeat_count(const char* repeatBehavior, int isLooping)
     {
         // NULL, empty, or "0x" means use metadata
-        if (repeatBehavior == nullptr || repeatBehavior[0] == '\0' || 
+        if (repeatBehavior == nullptr || repeatBehavior[0] == '\0' ||
             (repeatBehavior[0] == '0' && repeatBehavior[1] == 'x' && repeatBehavior[2] == '\0'))
         {
             return isLooping ? -1 : 1;

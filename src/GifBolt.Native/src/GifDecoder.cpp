@@ -130,7 +130,7 @@ class GifDecoder::Impl
     std::atomic<bool> _prefetchThreadRunning{false};  ///< Prefetch thread active
     std::mutex _prefetchMutex;                        ///< Protect prefetch state
     static constexpr uint32_t PREFETCH_AHEAD = 5;     ///< Number of frames to decode ahead
-    
+
     // GPU rendering frame management
     int32_t _gpuRenderFrame{0};                       ///< Current frame index for GPU rendering (handles looping)
 
@@ -168,6 +168,9 @@ class GifDecoder::Impl
     {
         // Stop prefetch thread first
         this->StopPrefetching();
+
+        // Drain and join queued decode tasks before the GIF they read is closed
+        this->_threadPool.reset();
 
         // Clear texture cache before destroying device context
         _textureCache.clear();
@@ -254,6 +257,9 @@ bool GifDecoder::Impl::LoadFromCurrentSource()
 
     this->StopPrefetching();
     this->WaitForSlurp();
+
+    // Drain and join queued decode tasks before the GIF they read is closed
+    this->_threadPool.reset();
 
     if (this->_gif != nullptr)
     {
@@ -1255,7 +1261,7 @@ void* GifDecoder::GetNativeTexturePtr(int frameIndex)
     {
         // Cache the texture so it stays alive
         this->_pImpl->_textureCache[frameIndex] = texture;
-        
+
         // CRITICAL: Update the texture with pixel data to GPU
         // CreateTexture initializes surfaces but doesn't call Update()
         bool updateResult = texture->Update(pixels, this->_pImpl->_width * this->_pImpl->_height * 4);
@@ -1263,7 +1269,7 @@ void* GifDecoder::GetNativeTexturePtr(int frameIndex)
         {
             GifBolt::DebugLog("[GetNativeTexturePtr] WARNING: Texture::Update() failed during creation for frame %d\n", frameIndex);
         }
-        
+
         void* ptr = texture->GetNativeTexturePtr();
         return ptr;
     }
@@ -1282,7 +1288,7 @@ bool GifDecoder::UpdateGpuTexture(int frameIndex)
     }
 
     uint32_t fc = this->_pImpl->_frameCount;
-    
+
     if (frameIndex < 0 || static_cast<uint32_t>(frameIndex) >= fc)
     {
         return false;
@@ -1290,7 +1296,7 @@ bool GifDecoder::UpdateGpuTexture(int frameIndex)
 
 #ifdef _WIN32
     char dbgMsg[256];
-    sprintf_s(dbgMsg, sizeof(dbgMsg), 
+    sprintf_s(dbgMsg, sizeof(dbgMsg),
         "[GifDecoder::UpdateGpuTexture] frameIndex=%d\n", frameIndex);
     OutputDebugStringA(dbgMsg);
 #endif
@@ -1350,7 +1356,7 @@ bool GifDecoder::AdvanceFrameAndUpdateGpuTexture()
     // Advance to next frame with automatic wrapping for infinite loops
     uint32_t prevFrame = this->_pImpl->_gpuRenderFrame;
     this->_pImpl->_gpuRenderFrame = (this->_pImpl->_gpuRenderFrame + 1) % this->_pImpl->_frameCount;
-    
+
     // Update GPU texture for the new frame
     const uint8_t* pixels = this->GetFramePixelsBGRA32Premultiplied(static_cast<uint32_t>(this->_pImpl->_gpuRenderFrame));
     if (!pixels)
