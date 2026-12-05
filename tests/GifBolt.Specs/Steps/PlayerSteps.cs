@@ -82,7 +82,7 @@ namespace GifBolt.Specs
         public void MaxBetween(uint lo, uint hi) => Assert.InRange(this._player.MaxCachedFramesCount, lo, hi);
 
         [Then("the maximum cached frames is half the frame count rounded")]
-        public void MaxHalf() => Assert.Equal((uint)Math.Round(this._player.FrameCount * 0.5), this._player.MaxCachedFramesCount);
+        public void MaxHalf() => Assert.Equal((uint)Math.Floor((this._player.FrameCount * 0.5) + 0.5), this._player.MaxCachedFramesCount);
 
         [When("I set the current frame to (\\d+)")]
         public void SetFrame(int i) => this._player.CurrentFrame = i;

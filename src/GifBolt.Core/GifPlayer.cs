@@ -727,10 +727,8 @@ public sealed class GifPlayer : IDisposable
             return;
         }
 
-        uint size = this.FrameCount <= 0
-            ? this.MinCachedFrames
-            : (uint)Math.Round(this.FrameCount * this.CachePercentage);
-        size = Math.Min(Math.Max(size, this.MinCachedFrames), this.MaxCachedFrames);
+        uint size = Native.gb_decoder_calculate_adaptive_cache_size(
+            this.FrameCount, this.CachePercentage, this.MinCachedFrames, this.MaxCachedFrames);
         if (size > 0)
         {
             Native.gb_decoder_set_max_cached_frames(this._decoder.DangerousGetHandle(), size);

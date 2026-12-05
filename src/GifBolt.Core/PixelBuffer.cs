@@ -47,6 +47,8 @@ namespace GifBolt
         /// </summary>
         public bool IsValid => this._handle != IntPtr.Zero;
 
+        internal IntPtr GetHandleForTests() => this._handle;
+
         /// <summary>
         /// Adds a reference to the pixel buffer.
         /// </summary>
