@@ -59,8 +59,8 @@ public sealed class GifPlayer : IDisposable
     private DecoderHandle? _decoder;
     private Backend _requestedBackend = Backend.Dummy;
 
-    /// <summary>Gets or sets the percentage of frames to cache (0.0 to 1.0). Default is 0.25 (25%).</summary>
-    /// <remarks>Applied when a GIF is loaded. Use SetMaxCachedFrames() to override with an absolute value.</remarks>
+    /// <summary>Gets or sets the percentage of frames to cache (0.0 to 1.0). Default is 0.1 (10%).</summary>
+    /// <remarks>Applied when a GIF is loaded, clamped to <see cref="MinCachedFrames"/> and <see cref="MaxCachedFrames"/>. Set <see cref="MaxCachedFramesCount"/> afterwards to override with an absolute value.</remarks>
     public float CachePercentage { get; set; } = 0.1f;
 
     /// <summary>Gets or sets the minimum number of frames to cache. Default is 5.</summary>
@@ -276,7 +276,7 @@ public sealed class GifPlayer : IDisposable
         int byteCount;
         int result = Native.gb_decoder_get_frame_pixels_rgba32_buffer(
             this._decoder.DangerousGetHandle(), frameIndex, out buffer, out byteCount);
-        
+
         if (result == 0 || buffer == IntPtr.Zero || byteCount <= 0)
         {
             return false;
@@ -303,7 +303,7 @@ public sealed class GifPlayer : IDisposable
         int byteCount;
         int result = Native.gb_decoder_get_frame_pixels_bgra32_premultiplied_buffer(
             this._decoder.DangerousGetHandle(), frameIndex, out buffer, out byteCount);
-        
+
         if (result == 0 || buffer == IntPtr.Zero || byteCount <= 0)
         {
             return false;
@@ -340,7 +340,7 @@ public sealed class GifPlayer : IDisposable
         int result = Native.gb_decoder_get_frame_pixels_bgra32_premultiplied_scaled_buffer(
             this._decoder.DangerousGetHandle(), frameIndex, targetWidth, targetHeight,
             out buffer, out outWidth, out outHeight, out byteCount, (int)filter);
-        
+
         if (result == 0 || buffer == IntPtr.Zero || byteCount <= 0)
         {
             return false;
@@ -439,7 +439,7 @@ public sealed class GifPlayer : IDisposable
     /// <param name="frameIndex">The frame index to render to the GPU texture.</param>
     /// <returns>true if the texture was updated successfully; false if no GPU texture is available or an error occurred.</returns>
     /// <remarks>
-    /// This method should be called before displaying a frame on D3DImage. It ensures the 
+    /// This method should be called before displaying a frame on D3DImage. It ensures the
     /// GPU texture is synchronized with the frame pixel data. For CPU rendering (WriteableBitmap),
     /// use TryGetFramePixels* methods instead.
     /// </remarks>
@@ -694,6 +694,7 @@ public sealed class GifPlayer : IDisposable
             this.FrameCount = metadata.FrameCount;
             this.IsLooping = metadata.LoopCount < 0;
             this.CurrentFrame = 0;
+            this.ApplyAdaptiveCacheSize();
         }
 
         return true;
@@ -719,6 +720,23 @@ public sealed class GifPlayer : IDisposable
         }
     }
 
+    private void ApplyAdaptiveCacheSize()
+    {
+        if (this._decoder == null)
+        {
+            return;
+        }
+
+        uint size = this.FrameCount <= 0
+            ? this.MinCachedFrames
+            : (uint)Math.Round(this.FrameCount * this.CachePercentage);
+        size = Math.Min(Math.Max(size, this.MinCachedFrames), this.MaxCachedFrames);
+        if (size > 0)
+        {
+            Native.gb_decoder_set_max_cached_frames(this._decoder.DangerousGetHandle(), size);
+        }
+    }
+
     private void AssignDecoder(DecoderHandle handle)
     {
         this._decoder = handle;
@@ -730,9 +748,8 @@ public sealed class GifPlayer : IDisposable
         this.FrameCount = metadata.FrameCount;
         this.IsLooping = metadata.LoopCount < 0;
         this.CurrentFrame = 0;
+        this.ApplyAdaptiveCacheSize();
 
-        // Cache sizing is computed once in C++ during Load() based on decoder metadata
-        // No need to recalculate adaptive cache size - just apply prefetching if enabled
         if (this.EnablePrefetching)
         {
             Native.gb_decoder_start_prefetching(this._decoder.DangerousGetHandle(), 0);

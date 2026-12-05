@@ -71,6 +71,19 @@ namespace GifBolt.Specs
             Assert.True(p == null || p.FrameCount == 0);
         }
 
+        [Given("a new player with cache bounds (\\d+) and (\\d+)")]
+        public void Bounds(uint min, uint max) => this._player = new GifPlayer { MinCachedFrames = min, MaxCachedFrames = max };
+
+        [Given("a new player with cache percentage ([0-9.]+) and bounds (\\d+) and (\\d+)")]
+        public void Percentage(string p, uint min, uint max)
+            => this._player = new GifPlayer { CachePercentage = float.Parse(p, System.Globalization.CultureInfo.InvariantCulture), MinCachedFrames = min, MaxCachedFrames = max };
+
+        [Then("the maximum cached frames is between (\\d+) and (\\d+)")]
+        public void MaxBetween(uint lo, uint hi) => Assert.InRange(this._player.MaxCachedFramesCount, lo, hi);
+
+        [Then("the maximum cached frames is half the frame count rounded")]
+        public void MaxHalf() => Assert.Equal((uint)Math.Round(this._player.FrameCount * 0.5), this._player.MaxCachedFramesCount);
+
         [When("I set the current frame to (\\d+)")]
         public void SetFrame(int i) => this._player.CurrentFrame = i;
 

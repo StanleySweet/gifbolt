@@ -47,3 +47,18 @@ Feature: Playback state of a player
   Scenario: A frame index wraps when updating the texture
     When I update the native texture for frame -1
     Then no error is raised
+
+  Scenario: The cache is clamped to the configured upper bound
+    Given a new player with cache bounds 1 and 2
+    When I load the sample GIF from its path
+    Then the maximum cached frames is between 1 and 2
+
+  Scenario: The cache uses the minimum when the percentage is zero
+    Given a new player with cache percentage 0 and bounds 3 and 9
+    When I load the sample GIF from its path
+    Then the maximum cached frames is 3
+
+  Scenario: The cache follows the percentage inside the bounds
+    Given a new player with cache percentage 0.5 and bounds 1 and 100
+    When I load the sample GIF from its path
+    Then the maximum cached frames is half the frame count rounded
