@@ -77,6 +77,27 @@ namespace GifBolt
         }
 
         /// <summary>
+        /// Pauses a playing animation while its image is hidden and resumes it when the image is shown again.
+        /// </summary>
+        /// <param name="visible">Whether the image is visible now.</param>
+        protected void SetVisible(bool visible)
+        {
+            if (!visible && this.IsPlaying)
+            {
+                this._pausedByHiding = true;
+                this.Pause();
+            }
+            else if (visible && this._pausedByHiding)
+            {
+                this._pausedByHiding = false;
+                if (!this.IsPlaying)
+                {
+                    this.Play();
+                }
+            }
+        }
+
+        /// <summary>
         /// Gets a value indicating whether the native animation context is playing.
         /// </summary>
         public bool IsPlaying =>
@@ -85,6 +106,7 @@ namespace GifBolt
         private readonly Stopwatch _frameClock = new Stopwatch();
         private readonly Stopwatch _fpsClock = new Stopwatch();
         private int _fpsFrames;
+        private bool _pausedByHiding;
         private string? _pendingRepeatBehavior = "Forever";
 
         /// <summary>

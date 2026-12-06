@@ -56,3 +56,17 @@ Feature: Animation controller base
     When I dispose the controller
     And I play the controller
     Then the controller repeat count is 1
+
+  Scenario: Hiding pauses a playing animation and showing resumes it
+    Given a controller with the sample GIF loaded
+    When I play the controller
+    And I hide the controller
+    Then the controller is not playing
+    When I show the controller
+    Then the controller is playing
+
+  Scenario: Hiding a paused animation does not resume it when shown
+    Given a controller with the sample GIF loaded
+    When I hide the controller
+    And I show the controller
+    Then the controller is not playing

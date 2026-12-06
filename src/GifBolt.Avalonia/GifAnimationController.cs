@@ -26,7 +26,6 @@ namespace GifBolt.Avalonia
         private readonly Image _image;
         private WriteableBitmap? _writeableBitmap;
         private DispatcherTimer? _animationTimer;
-        private bool _wasPlayingBeforeHidden;
 
         /// <summary>
         /// Gets the width of the GIF in pixels.
@@ -273,42 +272,15 @@ namespace GifBolt.Avalonia
             }
         }
 
-        private void OnImageAttachedToVisualTree(object? sender, VisualTreeAttachmentEventArgs e) => this.ResumeIfHidden();
+        private void OnImageAttachedToVisualTree(object? sender, VisualTreeAttachmentEventArgs e) => this.SetVisible(true);
 
-        private void OnImageDetachedFromVisualTree(object? sender, VisualTreeAttachmentEventArgs e) => this.PauseIfPlaying();
+        private void OnImageDetachedFromVisualTree(object? sender, VisualTreeAttachmentEventArgs e) => this.SetVisible(false);
 
         private void OnImagePropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
         {
-            if (e.Property.Name != nameof(this._image.IsVisible))
+            if (e.Property.Name == nameof(this._image.IsVisible))
             {
-                return;
-            }
-
-            if (this._image.IsVisible)
-            {
-                this.ResumeIfHidden();
-            }
-            else
-            {
-                this.PauseIfPlaying();
-            }
-        }
-
-        private void PauseIfPlaying()
-        {
-            if (this.IsPlaying)
-            {
-                this._wasPlayingBeforeHidden = true;
-                this.Pause();
-            }
-        }
-
-        private void ResumeIfHidden()
-        {
-            if (this._wasPlayingBeforeHidden && !this.IsPlaying)
-            {
-                this._wasPlayingBeforeHidden = false;
-                this.Play();
+                this.SetVisible(this._image.IsVisible);
             }
         }
 

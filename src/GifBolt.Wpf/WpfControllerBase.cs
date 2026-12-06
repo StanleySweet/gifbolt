@@ -21,7 +21,6 @@ namespace GifBolt.Wpf
         private readonly string? _sourcePath;
         private readonly byte[]? _sourceBytes;
         private DispatcherTimer? _renderTimer;
-        private bool _wasPlayingBeforeHidden;
         private int _loadId;
         private bool _startedRaised;
         private TimeSpan? _repeatDuration;
@@ -306,16 +305,7 @@ namespace GifBolt.Wpf
                 return;
             }
 
-            if (!this.Image.IsVisible && this.IsPlaying)
-            {
-                this._wasPlayingBeforeHidden = true;
-                this.Pause();
-            }
-            else if (this.Image.IsVisible && this._wasPlayingBeforeHidden)
-            {
-                this._wasPlayingBeforeHidden = false;
-                this.Play();
-            }
+            this.SetVisible(this.Image.IsVisible);
         }
     }
 }

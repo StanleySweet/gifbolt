@@ -649,8 +649,8 @@ namespace GifBolt.Internal
         /// </summary>
         /// <param name="decoder">Pointer to the decoder.</param>
         /// <returns>1 if frame advanced and texture updated; 0 on error.</returns>
-        internal static int gb_decoder_advance_and_update_gpu_texture(DecoderHandle decoder)
-             => Raw.gb_decoder_advance_and_update_gpu_texture(decoder);
+        [DllImport(LibraryName, EntryPoint = "gb_decoder_advance_and_update_gpu_texture", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int gb_decoder_advance_and_update_gpu_texture(DecoderHandle decoder);
 
         /// <summary>
         /// Gets the native GPU texture pointer for the current frame.
@@ -703,8 +703,8 @@ namespace GifBolt.Internal
         /// <param name="minCachedFrames">Minimum frames to keep cached.</param>
         /// <param name="maxCachedFrames">Maximum frames to keep cached.</param>
         /// <returns>The recommended cache size in frames.</returns>
-        internal static uint gb_decoder_calculate_adaptive_cache_size(int frameCount, float cachePercentage, uint minCachedFrames, uint maxCachedFrames)
-             => Raw.gb_decoder_calculate_adaptive_cache_size(frameCount, cachePercentage, minCachedFrames, maxCachedFrames);
+        [DllImport(LibraryName, EntryPoint = "gb_decoder_calculate_adaptive_cache_size", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern uint gb_decoder_calculate_adaptive_cache_size(int frameCount, float cachePercentage, uint minCachedFrames, uint maxCachedFrames);
 
         /// <summary>
         /// Gets RGBA32 pixel data as a reference-counted buffer.
@@ -714,13 +714,9 @@ namespace GifBolt.Internal
         /// <param name="buffer">Returns the pixel buffer handle.</param>
         /// <param name="byteCount">Returns the number of bytes in the pixel buffer.</param>
         /// <returns>1 if successful; 0 otherwise.</returns>
-        internal static int gb_decoder_get_frame_pixels_rgba32_buffer(
-            DecoderHandle decoder, int index, out IntPtr buffer, out int byteCount)
-        {
-            buffer = IntPtr.Zero;
-            byteCount = 0;
-            return Raw.gb_decoder_get_frame_pixels_rgba32_buffer(decoder, index, out buffer, out byteCount);
-        }
+        [DllImport(LibraryName, EntryPoint = "gb_decoder_get_frame_pixels_rgba32_buffer", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int gb_decoder_get_frame_pixels_rgba32_buffer(
+            DecoderHandle decoder, int index, out IntPtr buffer, out int byteCount);
 
         /// <summary>
         /// Gets BGRA32 premultiplied pixel data as a reference-counted buffer.
@@ -730,13 +726,9 @@ namespace GifBolt.Internal
         /// <param name="buffer">Returns the pixel buffer handle.</param>
         /// <param name="byteCount">Returns the number of bytes in the pixel buffer.</param>
         /// <returns>1 if successful; 0 otherwise.</returns>
-        internal static int gb_decoder_get_frame_pixels_bgra32_premultiplied_buffer(
-            DecoderHandle decoder, int index, out IntPtr buffer, out int byteCount)
-        {
-            buffer = IntPtr.Zero;
-            byteCount = 0;
-            return Raw.gb_decoder_get_frame_pixels_bgra32_premultiplied_buffer(decoder, index, out buffer, out byteCount);
-        }
+        [DllImport(LibraryName, EntryPoint = "gb_decoder_get_frame_pixels_bgra32_premultiplied_buffer", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int gb_decoder_get_frame_pixels_bgra32_premultiplied_buffer(
+            DecoderHandle decoder, int index, out IntPtr buffer, out int byteCount);
 
         /// <summary>
         /// Gets scaled BGRA32 premultiplied pixel data as a reference-counted buffer.
@@ -768,34 +760,30 @@ namespace GifBolt.Internal
         /// </summary>
         /// <param name="buffer">The pixel buffer handle.</param>
         /// <returns>Pointer to pixel data, or IntPtr.Zero if invalid.</returns>
-        internal static IntPtr gb_pixel_buffer_get_data(IntPtr buffer)
-             => Raw.gb_pixel_buffer_get_data(buffer);
+        [DllImport(LibraryName, EntryPoint = "gb_pixel_buffer_get_data", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern IntPtr gb_pixel_buffer_get_data(IntPtr buffer);
 
         /// <summary>
         /// Gets the size of a pixel buffer in bytes.
         /// </summary>
         /// <param name="buffer">The pixel buffer handle.</param>
         /// <returns>Size in bytes, or 0 if invalid.</returns>
-        internal static int gb_pixel_buffer_get_size(IntPtr buffer)
-             => Raw.gb_pixel_buffer_get_size(buffer);
+        [DllImport(LibraryName, EntryPoint = "gb_pixel_buffer_get_size", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int gb_pixel_buffer_get_size(IntPtr buffer);
 
         /// <summary>
         /// Increments the reference count on a pixel buffer.
         /// </summary>
         /// <param name="buffer">The pixel buffer handle.</param>
-        internal static void gb_pixel_buffer_add_ref(IntPtr buffer)
-        {
-            Raw.gb_pixel_buffer_add_ref(buffer);
-        }
+        [DllImport(LibraryName, EntryPoint = "gb_pixel_buffer_add_ref", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern void gb_pixel_buffer_add_ref(IntPtr buffer);
 
         /// <summary>
         /// Decrements the reference count and releases the pixel buffer if ref count reaches zero.
         /// </summary>
         /// <param name="buffer">The pixel buffer handle.</param>
-        internal static void gb_pixel_buffer_release(IntPtr buffer)
-        {
-            Raw.gb_pixel_buffer_release(buffer);
-        }
+        [DllImport(LibraryName, EntryPoint = "gb_pixel_buffer_release", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern void gb_pixel_buffer_release(IntPtr buffer);
 
         /// <summary>
         /// Creates a new animation context for managing playback state.
@@ -829,20 +817,16 @@ namespace GifBolt.Internal
         /// Destroys an animation context and releases resources.
         /// </summary>
         /// <param name="context">The animation context handle to destroy.</param>
-        internal static void gb_animation_context_destroy(IntPtr context)
-        {
-            Raw.gb_animation_context_destroy(context);
-        }
+        [DllImport(LibraryName, EntryPoint = "gb_animation_context_destroy", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern void gb_animation_context_destroy(IntPtr context);
 
         /// <summary>
         /// Gets the current animation state.
         /// </summary>
         /// <param name="context">The animation context handle.</param>
         /// <returns>An AnimationState struct containing the current state.</returns>
-        internal static GifBolt.AnimationState gb_animation_context_get_state(IntPtr context)
-        {
-            return Raw.gb_animation_context_get_state(context);
-        }
+        [DllImport(LibraryName, EntryPoint = "gb_animation_context_get_state", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern GifBolt.AnimationState gb_animation_context_get_state(IntPtr context);
 
         /// <summary>
         /// Sets the playback state.
@@ -850,10 +834,8 @@ namespace GifBolt.Internal
         /// <param name="context">The animation context handle.</param>
         /// <param name="isPlaying">1 to start playing, 0 to pause/stop.</param>
         /// <param name="doReset">1 to reset to frame 0, 0 to maintain current position.</param>
-        internal static void gb_animation_context_set_playing(IntPtr context, int isPlaying, int doReset)
-        {
-            Raw.gb_animation_context_set_playing(context, isPlaying, doReset);
-        }
+        [DllImport(LibraryName, EntryPoint = "gb_animation_context_set_playing", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern void gb_animation_context_set_playing(IntPtr context, int isPlaying, int doReset);
 
         /// <summary>
         /// Advances to the next frame with consolidated state management.
@@ -874,70 +856,41 @@ namespace GifBolt.Internal
         /// </summary>
         /// <param name="context">The animation context handle.</param>
         /// <param name="repeatCount">-1 for infinite, 0 to stop, >0 for specific repeat count.</param>
-        internal static void gb_animation_context_set_repeat_count(IntPtr context, int repeatCount)
-        {
-            Raw.gb_animation_context_set_repeat_count(context, repeatCount);
-        }
+        [DllImport(LibraryName, EntryPoint = "gb_animation_context_set_repeat_count", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern void gb_animation_context_set_repeat_count(IntPtr context, int repeatCount);
 
         /// <summary>
         /// Gets the current repeat count.
         /// </summary>
         /// <param name="context">The animation context handle.</param>
         /// <returns>The current repeat count (-1=infinite, 0=stop, >0=remaining).</returns>
-        internal static int gb_animation_context_get_repeat_count(IntPtr context)
-        {
-            return Raw.gb_animation_context_get_repeat_count(context);
-        }
+        [DllImport(LibraryName, EntryPoint = "gb_animation_context_get_repeat_count", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int gb_animation_context_get_repeat_count(IntPtr context);
 
         /// <summary>
         /// Gets the current frame index.
         /// </summary>
         /// <param name="context">The animation context handle.</param>
         /// <returns>The current frame index (0-based).</returns>
-        internal static int gb_animation_context_get_current_frame(IntPtr context)
-        {
-            return Raw.gb_animation_context_get_current_frame(context);
-        }
+        [DllImport(LibraryName, EntryPoint = "gb_animation_context_get_current_frame", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int gb_animation_context_get_current_frame(IntPtr context);
 
         /// <summary>
         /// Sets the current frame index.
         /// </summary>
         /// <param name="context">The animation context handle.</param>
         /// <param name="frameIndex">The frame index to set (0-based).</param>
-        internal static void gb_animation_context_set_current_frame(IntPtr context, int frameIndex)
-        {
-            Raw.gb_animation_context_set_current_frame(context, frameIndex);
-        }
+        [DllImport(LibraryName, EntryPoint = "gb_animation_context_set_current_frame", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern void gb_animation_context_set_current_frame(IntPtr context, int frameIndex);
 
         /// <summary>Direct P/Invoke declarations wrapped by managed helpers below.</summary>
         private static class Raw
         {
-        [DllImport(LibraryName, EntryPoint = "gb_decoder_get_frame_pixels_rgba32_buffer", CallingConvention = CallingConvention.Cdecl)]
-        internal static extern int gb_decoder_get_frame_pixels_rgba32_buffer(DecoderHandle decoder, int index, out IntPtr buffer, out int byteCount);
-
-        [DllImport(LibraryName, EntryPoint = "gb_decoder_get_frame_pixels_bgra32_premultiplied_buffer", CallingConvention = CallingConvention.Cdecl)]
-        internal static extern int gb_decoder_get_frame_pixels_bgra32_premultiplied_buffer(DecoderHandle decoder, int index, out IntPtr buffer, out int byteCount);
-
         [DllImport(LibraryName, EntryPoint = "gb_decoder_get_frame_pixels_bgra32_premultiplied_scaled_buffer", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int gb_decoder_get_frame_pixels_bgra32_premultiplied_scaled_buffer(DecoderHandle decoder, int index, int targetWidth, int targetHeight, out IntPtr buffer, out int outWidth, out int outHeight, out int byteCount, int filterType);
 
-        [DllImport(LibraryName, EntryPoint = "gb_pixel_buffer_get_data", CallingConvention = CallingConvention.Cdecl)]
-        internal static extern IntPtr gb_pixel_buffer_get_data(IntPtr buffer);
-
-        [DllImport(LibraryName, EntryPoint = "gb_pixel_buffer_get_size", CallingConvention = CallingConvention.Cdecl)]
-        internal static extern int gb_pixel_buffer_get_size(IntPtr buffer);
-
-        [DllImport(LibraryName, EntryPoint = "gb_pixel_buffer_add_ref", CallingConvention = CallingConvention.Cdecl)]
-        internal static extern void gb_pixel_buffer_add_ref(IntPtr buffer);
-
-        [DllImport(LibraryName, EntryPoint = "gb_pixel_buffer_release", CallingConvention = CallingConvention.Cdecl)]
-        internal static extern void gb_pixel_buffer_release(IntPtr buffer);
-
         [DllImport(LibraryName, EntryPoint = "gb_version_get_info", CallingConvention = CallingConvention.Cdecl)]
         internal static extern VersionInfo gb_version_get_info();
-
-        [DllImport(LibraryName, EntryPoint = "gb_decoder_advance_and_update_gpu_texture", CallingConvention = CallingConvention.Cdecl)]
-        internal static extern int gb_decoder_advance_and_update_gpu_texture(DecoderHandle decoder);
 
         [DllImport(LibraryName, EntryPoint = "gb_decoder_get_last_error", CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
         internal static extern IntPtr gb_decoder_get_last_error();
@@ -945,35 +898,12 @@ namespace GifBolt.Internal
         [DllImport(LibraryName, EntryPoint = "gb_decoder_compute_repeat_count", CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
         internal static extern int gb_decoder_compute_repeat_count(string repeatBehavior, int isLooping);
 
-        [DllImport(LibraryName, EntryPoint = "gb_decoder_calculate_adaptive_cache_size", CallingConvention = CallingConvention.Cdecl)]
-        internal static extern uint gb_decoder_calculate_adaptive_cache_size(int frameCount, float cachePercentage, uint minCachedFrames, uint maxCachedFrames);
-
         [DllImport(LibraryName, EntryPoint = "gb_animation_context_create", CallingConvention = CallingConvention.Cdecl)]
         internal static extern IntPtr gb_animation_context_create(int frameCount, int loopCount, IntPtr repeatBehavior);
-
-        [DllImport(LibraryName, EntryPoint = "gb_animation_context_destroy", CallingConvention = CallingConvention.Cdecl)]
-        internal static extern void gb_animation_context_destroy(IntPtr context);
-
-        [DllImport(LibraryName, EntryPoint = "gb_animation_context_get_state", CallingConvention = CallingConvention.Cdecl)]
-        internal static extern GifBolt.AnimationState gb_animation_context_get_state(IntPtr context);
-
-        [DllImport(LibraryName, EntryPoint = "gb_animation_context_set_playing", CallingConvention = CallingConvention.Cdecl)]
-        internal static extern void gb_animation_context_set_playing(IntPtr context, int isPlaying, int doReset);
 
         [DllImport(LibraryName, EntryPoint = "gb_animation_context_advance", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int gb_animation_context_advance(IntPtr context, int rawFrameDelayMs, int minFrameDelayMs, out GifBolt.AnimationAdvanceResult result);
 
-        [DllImport(LibraryName, EntryPoint = "gb_animation_context_set_repeat_count", CallingConvention = CallingConvention.Cdecl)]
-        internal static extern void gb_animation_context_set_repeat_count(IntPtr context, int repeatCount);
-
-        [DllImport(LibraryName, EntryPoint = "gb_animation_context_get_repeat_count", CallingConvention = CallingConvention.Cdecl)]
-        internal static extern int gb_animation_context_get_repeat_count(IntPtr context);
-
-        [DllImport(LibraryName, EntryPoint = "gb_animation_context_get_current_frame", CallingConvention = CallingConvention.Cdecl)]
-        internal static extern int gb_animation_context_get_current_frame(IntPtr context);
-
-        [DllImport(LibraryName, EntryPoint = "gb_animation_context_set_current_frame", CallingConvention = CallingConvention.Cdecl)]
-        internal static extern void gb_animation_context_set_current_frame(IntPtr context, int frameIndex);
         }
     }
 

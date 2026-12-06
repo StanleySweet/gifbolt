@@ -31,6 +31,8 @@ namespace GifBolt.Specs
             return (r.ToString(), frame);
         }
 
+        public void Visible(bool visible) => this.SetVisible(visible);
+
         public AnimationState State => GifPlayer.GetAnimationState(this.AnimationContext);
 
         public int Repeats => this.GetRepeatCount();
@@ -87,6 +89,12 @@ namespace GifBolt.Specs
 
         [When("I pause the controller")]
         public void Pause() => this._controller.Pause();
+
+        [When("I hide the controller")]
+        public void Hide() => this._controller.Visible(false);
+
+        [When("I show the controller")]
+        public void Show() => this._controller.Visible(true);
 
         [When("I stop the controller")]
         public void Stop() => this._controller.Stop();
