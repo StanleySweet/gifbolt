@@ -3,9 +3,9 @@
 A high-performance cross-platform library for rendering animated GIFs with
 GPU acceleration.
 
-**Drop-in replacement for [WpfAnimatedGif](
-https://github.com/XamlAnimatedGif/WpfAnimatedGif)** - see
-[MIGRATION.md](MIGRATION.md) for migration guide.
+**Drop-in replacement for [XamlAnimatedGif](
+https://github.com/XamlAnimatedGif/XamlAnimatedGif) on WPF** - see
+[MIGRATION.md](MIGRATION.md) for the migration guide.
 
 ## Features
 
@@ -16,7 +16,7 @@ https://github.com/XamlAnimatedGif/WpfAnimatedGif)** - see
 - 🖼️ **XAML controls** with data binding support
 - 🔄 **Full playback controls** - Play/pause/stop with looping
 - 🏗️ **Clean architecture** - Pluggable backend abstraction (inspired by 0 A.D.)
-- ✨ **Drop-in replacement** - Compatible with WpfAnimatedGif attached properties
+- ✨ **Drop-in replacement** - Same namespace, attached properties, events and `Animator` as XamlAnimatedGif (WPF)
 
 ## Project Structure
 
@@ -47,7 +47,7 @@ GifBolt/
 Use on standard WPF `Image` controls with attached properties:
 
 ```xml
-<Window xmlns:gif="clr-namespace:GifBolt.Wpf;assembly=GifBolt.Wpf">
+<Window xmlns:gif="https://github.com/XamlAnimatedGif/XamlAnimatedGif">
     <Image gif:AnimationBehavior.SourceUri="animation.gif" />
 
     <!-- With repeat behavior -->
@@ -63,13 +63,14 @@ Use on standard WPF `Image` controls with attached properties:
 Code-behind:
 
 ```csharp
-using GifBolt.Wpf;
+using System.Windows.Media.Animation;
+using XamlAnimatedGif;
 
 // Set animated source
-AnimationBehavior.SetSourceUri(myImage, "path/to/animation.gif");
+AnimationBehavior.SetSourceUri(myImage, new Uri("path/to/animation.gif", UriKind.RelativeOrAbsolute));
 
 // Configure repeat behavior
-AnimationBehavior.SetRepeatBehavior(myImage, "Forever");
+AnimationBehavior.SetRepeatBehavior(myImage, RepeatBehavior.Forever);
 ```
 
 ### Avalonia Usage (Attached Properties)
