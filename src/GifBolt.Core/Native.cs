@@ -685,6 +685,24 @@ namespace GifBolt.Internal
         internal static extern IntPtr gb_decoder_get_current_gpu_texture_ptr(DecoderHandle decoder);
 
         /// <summary>
+        /// Uploads BGRA premultiplied canvas pixels, decoded elsewhere, to the decoder's streaming texture.
+        /// </summary>
+        /// <param name="decoder">Pointer to the decoder.</param>
+        /// <param name="pixels">Width * height * 4 bytes.</param>
+        /// <param name="byteCount">Number of bytes at <paramref name="pixels"/>.</param>
+        /// <returns>1 if the texture was updated; 0 otherwise.</returns>
+        [DllImport(LibraryName, EntryPoint = "gb_decoder_upload_gpu_pixels", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int gb_decoder_upload_gpu_pixels(DecoderHandle decoder, IntPtr pixels, int byteCount);
+
+        /// <summary>
+        /// Gets the native pointer of the streaming texture (the surface to show now).
+        /// </summary>
+        /// <param name="decoder">Pointer to the decoder.</param>
+        /// <returns>Native texture pointer, or IntPtr.Zero before the first upload.</returns>
+        [DllImport(LibraryName, EntryPoint = "gb_decoder_get_gpu_stream_texture_ptr", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern IntPtr gb_decoder_get_gpu_stream_texture_ptr(DecoderHandle decoder);
+
+        /// <summary>
         /// Gets the last error message from a backend initialization failure.
         /// </summary>
         /// <returns>Error message string, or empty string if no error.</returns>

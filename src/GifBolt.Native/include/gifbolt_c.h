@@ -388,6 +388,21 @@ extern "C"
     ///          This function performs no GPU operations, just returns the current pointer.
     GB_API void* gb_decoder_get_current_gpu_texture_ptr(gb_decoder_t decoder);
 
+    /// \brief Uploads BGRA premultiplied canvas pixels, decoded elsewhere, to the decoder's
+    /// streaming texture (one texture, updated in place; created on first use).
+    /// \param decoder A valid GIF decoder handle created with a GPU backend.
+    /// \param pixels Width * height * 4 bytes.
+    /// \param byteCount Number of bytes at pixels.
+    /// \return 1 if the texture was updated; 0 otherwise.
+    /// \remarks Call on the thread that owns the device (the UI thread for D3DImage). Decodes
+    /// nothing.
+    GB_API int gb_decoder_upload_gpu_pixels(gb_decoder_t decoder, const void* pixels,
+                                            int byteCount);
+
+    /// \brief Gets the native pointer of the streaming texture (the surface to show now).
+    /// \return Native texture pointer, or nullptr before the first gb_decoder_upload_gpu_pixels().
+    GB_API void* gb_decoder_get_gpu_stream_texture_ptr(gb_decoder_t decoder);
+
     /// \brief Gets the last error message from a backend initialization failure.
     /// \return Error message string, or empty string if no error. Valid until next decoder call.
     GB_API const char* gb_decoder_get_last_error(void);

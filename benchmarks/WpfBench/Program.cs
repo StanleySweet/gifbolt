@@ -168,10 +168,15 @@ namespace WpfBench
             {
                 using (var player = GifBolt.GifPlayer.CreateWithBackend(GifBolt.GifPlayer.Backend.D3D9Ex))
                 {
-                    return player != null
-                        && player.Load(gif)
-                        && player.AdvanceAndRenderFrame()
-                        && player.GetCurrentGpuTexturePtr() != IntPtr.Zero;
+                    if (player == null || !player.Load(gif) || !player.TryGetFramePixelsBgra32PremultipliedBuffer(0, out var pixels))
+                    {
+                        return false;
+                    }
+
+                    using (pixels)
+                    {
+                        return player.UploadGpuPixels(pixels.DataPointer, pixels.SizeInBytes) != IntPtr.Zero;
+                    }
                 }
             }
             catch (Exception ex)

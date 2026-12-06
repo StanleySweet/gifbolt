@@ -260,6 +260,20 @@ class GifDecoder
     /// \return Native texture pointer (ID3D11Texture2D* or MTLTexture*), or nullptr on error.
     void* GetCurrentGpuTexturePtr() const;
 
+    /// \brief Uploads BGRA premultiplied canvas pixels, decoded elsewhere, to the one texture this
+    /// decoder keeps for streaming (created on first use, then updated in place).
+    /// \remarks Unlike AdvanceFrameAndUpdateGpuTexture() this decodes nothing and keeps one texture
+    /// instead of one per frame. Call it on the thread that owns the device (the UI thread for
+    /// D3DImage).
+    /// \param pixels Width * height * 4 bytes of BGRA premultiplied pixels.
+    /// \param byteCount Number of bytes at pixels; must cover the whole canvas.
+    /// \return true if the texture was updated.
+    bool UploadGpuPixels(const uint8_t* pixels, size_t byteCount);
+
+    /// \brief Gets the native pointer of the streaming texture (the surface to show now).
+    /// \return Native texture pointer, or nullptr before the first UploadGpuPixels().
+    void* GetGpuStreamTexturePtr() const;
+
    private:
     class Impl;
     std::unique_ptr<Impl> _pImpl;  ///< Opaque implementation (Pimpl pattern)

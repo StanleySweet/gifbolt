@@ -878,6 +878,32 @@ extern "C"
         return dec->GetCurrentGpuTexturePtr();
     }
 
+    GB_API int gb_decoder_upload_gpu_pixels(gb_decoder_t decoder, const void* pixels, int byteCount)
+    {
+        if (decoder == nullptr || pixels == nullptr || byteCount <= 0)
+        {
+            return 0;
+        }
+        try
+        {
+            auto* dec = reinterpret_cast<GifDecoder*>(decoder);
+            return dec->UploadGpuPixels(static_cast<const uint8_t*>(pixels), static_cast<size_t>(byteCount)) ? 1 : 0;
+        }
+        catch (...)
+        {
+            return 0;
+        }
+    }
+
+    GB_API void* gb_decoder_get_gpu_stream_texture_ptr(gb_decoder_t decoder)
+    {
+        if (decoder == nullptr)
+        {
+            return nullptr;
+        }
+        return reinterpret_cast<GifDecoder*>(decoder)->GetGpuStreamTexturePtr();
+    }
+
     GB_API const char* gb_decoder_get_last_error(void)
     {
         return g_lastError;

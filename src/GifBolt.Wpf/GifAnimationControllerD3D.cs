@@ -59,12 +59,20 @@ namespace GifBolt.Wpf
         }
 
         /// <inheritdoc/>
+        protected override void PrepareInBackground()
+        {
+            // The decode-ahead of the base class replaces the native prefetcher (see GifAnimationController).
+            this.Player!.EnablePrefetching = false;
+        }
+
+        /// <inheritdoc/>
         protected override void AttachOnUi()
         {
             this._d3dImage = new D3DImage();
             this._d3dImage.IsFrontBufferAvailableChanged += this.OnIsFrontBufferAvailableChanged;
             this.Image.Source = this._d3dImage;
             this.Image.Stretch = Stretch.Fill;
+            this.EnableDecodeAhead();
         }
 
         /// <inheritdoc/>
@@ -78,35 +86,61 @@ namespace GifBolt.Wpf
         }
 
         /// <inheritdoc/>
+        /// <remarks>
+        /// The frame is decoded and converted to BGRA on a thread-pool thread (decode-ahead, like the bitmap
+        /// mode); only the upload to the texture and the D3DImage calls run here. The upload cannot leave the
+        /// UI thread: the texture belongs to the D3D9Ex device and D3DImage.Lock / SetBackBuffer are UI-thread
+        /// only.
+        /// </remarks>
         protected override void RenderFrame(int frameIndex)
         {
-            if (this.IsDisposed || this.Player == null || this._d3dImage == null || !this._d3dImage.IsFrontBufferAvailable)
+            GifPlayer? player = this.Player;
+            if (this.IsDisposed || player == null || this._d3dImage == null || !this._d3dImage.IsFrontBufferAvailable)
             {
                 return;
             }
 
-            // The native side advances, wraps and uploads the frame; frameIndex is not needed.
-            if (!this.Player.AdvanceAndRenderFrame())
-            {
-                return;
-            }
-
-            IntPtr texturePtr = this.Player.GetCurrentGpuTexturePtr();
-            if (texturePtr == IntPtr.Zero)
-            {
-                return;
-            }
-
-            // The native surface is BGRA32 with alpha, so it goes straight into the D3DImage.
-            this._d3dImage.Lock();
             try
             {
-                this._d3dImage.SetBackBuffer(D3DResourceType.IDirect3DSurface9, texturePtr);
-                this._d3dImage.AddDirtyRect(new Int32Rect(0, 0, this.Player.Width, this.Player.Height));
+                if (!this.TryGetFrameRegion(frameIndex, player.Width, player.Height, -1, false, out FrameRegion region, out PixelBuffer buffer))
+                {
+                    buffer.Dispose();
+                    return;
+                }
+
+                try
+                {
+                    if (this.IsDisposed || region.Width != player.Width || region.Height != player.Height)
+                    {
+                        return;
+                    }
+
+                    // The native surface is BGRA32 with alpha, so it goes straight into the D3DImage.
+                    IntPtr texturePtr = player.UploadGpuPixels(buffer.DataPointer, buffer.SizeInBytes);
+                    if (texturePtr == IntPtr.Zero)
+                    {
+                        return;
+                    }
+
+                    this._d3dImage.Lock();
+                    try
+                    {
+                        this._d3dImage.SetBackBuffer(D3DResourceType.IDirect3DSurface9, texturePtr);
+                        this._d3dImage.AddDirtyRect(new Int32Rect(0, 0, player.Width, player.Height));
+                    }
+                    finally
+                    {
+                        this._d3dImage.Unlock();
+                    }
+                }
+                finally
+                {
+                    buffer.Dispose();
+                }
             }
-            finally
+            catch (Exception ex)
             {
-                this._d3dImage.Unlock();
+                this.OnRenderError(ex);
             }
         }
 

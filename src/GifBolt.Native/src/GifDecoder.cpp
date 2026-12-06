@@ -203,6 +203,7 @@ class GifDecoder::Impl
     std::vector<uint8_t> _scaledCache;             ///< Scaled output of GetFramePixelsBGRA32PremultipliedScaled (per decoder)
     std::shared_ptr<Renderer::IDeviceCommandContext> _deviceContext;  ///< GPU context for scaling
     std::unordered_map<uint32_t, std::shared_ptr<Renderer::ITexture>> _textureCache;  ///< GPU texture cache per frame
+    std::shared_ptr<Renderer::ITexture> _streamTexture;  ///< The single texture UploadGpuPixels updates in place
 
     /// Uploads BGRA premultiplied pixels for a frame, creating and caching its texture on first use.
     bool UploadTexture(uint32_t frameIndex, const uint8_t* pixels)
@@ -299,6 +300,7 @@ class GifDecoder::Impl
 
         // Clear texture cache before destroying device context
         _textureCache.clear();
+        _streamTexture.reset();
 
         // Reset device context to release GPU resources
         _deviceContext.reset();
@@ -1448,6 +1450,39 @@ void* GifDecoder::GetCurrentGpuTexturePtr() const
     }
 
     return nullptr;
+}
+
+bool GifDecoder::UploadGpuPixels(const uint8_t* pixels, size_t byteCount)
+{
+    if (!this->_pImpl || pixels == nullptr)
+    {
+        return false;
+    }
+    Impl& impl = *this->_pImpl;
+    const size_t needed = static_cast<size_t>(impl._width) * impl._height * 4;
+    if (needed == 0 || byteCount < needed || !impl._deviceContext)
+    {
+        return false;
+    }
+    if (!impl._streamTexture)
+    {
+        impl._streamTexture = impl._deviceContext->CreateTexture(impl._width, impl._height, pixels, needed);
+        if (!impl._streamTexture)
+        {
+            GifBolt::DebugLog("[UploadGpuPixels] ERROR: CreateTexture failed\n");
+            return false;
+        }
+    }
+    return impl._streamTexture->Update(pixels, needed);
+}
+
+void* GifDecoder::GetGpuStreamTexturePtr() const
+{
+    if (!this->_pImpl || !this->_pImpl->_streamTexture)
+    {
+        return nullptr;
+    }
+    return this->_pImpl->_streamTexture->GetNativeTexturePtr();
 }
 
 }  // namespace GifBolt

@@ -634,6 +634,31 @@ public sealed class GifPlayer : IDisposable
     }
 
     /// <summary>
+    /// Uploads whole-canvas BGRA premultiplied pixels, decoded elsewhere, to the player's one streaming GPU
+    /// texture and returns its native pointer. Call it on the thread that owns the device.
+    /// </summary>
+    /// <param name="pixels">Width * height * 4 bytes (see <see cref="PixelBuffer.DataPointer"/>).</param>
+    /// <param name="byteCount">Number of bytes at <paramref name="pixels"/>.</param>
+    /// <returns>The surface to show now, or <see cref="IntPtr.Zero"/> when the upload failed (e.g. no GPU backend).</returns>
+    public IntPtr UploadGpuPixels(IntPtr pixels, int byteCount)
+    {
+        if (pixels == IntPtr.Zero || byteCount <= 0)
+        {
+            return IntPtr.Zero;
+        }
+
+        // No decoder lock: the upload only touches the streaming texture, never the decode state, so a
+        // frame being decoded ahead on another thread does not make the UI thread wait.
+        DecoderHandle? decoder = this._decoder;
+        if (decoder == null || Native.gb_decoder_upload_gpu_pixels(decoder, pixels, byteCount) == 0)
+        {
+            return IntPtr.Zero;
+        }
+
+        return Native.gb_decoder_get_gpu_stream_texture_ptr(decoder);
+    }
+
+    /// <summary>
     /// Computes the repeat count based on the specified repeat behavior string.
     /// </summary>
     /// <param name="repeatBehavior">The repeat behavior</param>
