@@ -21,6 +21,9 @@ namespace GifBolt;
 /// </summary>
 public sealed class GifPlayer : IDisposable
 {
+    // The extern calls in Native do not reliably trigger its static constructor (the preload) first.
+    static GifPlayer() => System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(typeof(GifBolt.Internal.Native).TypeHandle);
+
     /// <summary>
     /// The default minimum frame delay in milliseconds (10 ms).
     /// Most GIFs are created with delays of 10-100ms; we use 10ms as a reasonable

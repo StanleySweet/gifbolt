@@ -19,6 +19,8 @@ namespace GifBolt;
 /// </remarks>
 public static class NativeVersion
 {
+    static NativeVersion() => System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(typeof(GifBolt.Internal.Native).TypeHandle);
+
     /// <summary>
     /// Gets the semantic version of the native library.
     /// </summary>
