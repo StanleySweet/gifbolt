@@ -54,4 +54,7 @@
   <Target Name="CopyNativeDll" AfterTargets="Build">
     <Copy SourceFiles="..\..\build\src\GifBolt.Native\Release\GifBolt.Native.dll" DestinationFolder="$(OutputPath)" Condition="Exists('..\..\build\src\GifBolt.Native\Release\GifBolt.Native.dll')" />
   </Target>
+  <ItemGroup>
+    <Compile Include="..\GifBolt.Core\GlobalSuppressions.cs" Link="GlobalSuppressions.cs" />
+  </ItemGroup>
 </Project>

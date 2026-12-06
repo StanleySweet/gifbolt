@@ -34,6 +34,57 @@ namespace GifBolt
 
 namespace
 {
+/// Separable-kernel resampling shared by Bicubic and Lanczos: weights the (hi - lo + 1)^2
+/// source neighbourhood around each target pixel with weight(distance) per axis.
+template <typename WeightFn>
+void ResampleKernel(const uint8_t* source, uint32_t sourceWidth, uint32_t sourceHeight,
+                    uint8_t* target, uint32_t targetWidth, uint32_t targetHeight, float xRatio,
+                    float yRatio, int lo, int hi, WeightFn weight)
+{
+    for (uint32_t y = 0; y < targetHeight; ++y)
+    {
+        for (uint32_t x = 0; x < targetWidth; ++x)
+        {
+            const float srcX = x * xRatio;
+            const float srcY = y * yRatio;
+            const int x0 = static_cast<int>(srcX);
+            const int y0 = static_cast<int>(srcY);
+            const float dx = srcX - x0;
+            const float dy = srcY - y0;
+
+            float result[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+            float weightSum = 0.0f;
+
+            for (int j = lo; j <= hi; ++j)
+            {
+                for (int i = lo; i <= hi; ++i)
+                {
+                    const int sx = std::min(std::max(x0 + i, 0), static_cast<int>(sourceWidth) - 1);
+                    const int sy = std::min(std::max(y0 + j, 0), static_cast<int>(sourceHeight) - 1);
+                    const float w = weight(i - dx) * weight(j - dy);
+
+                    const uint32_t srcIdx = (sy * sourceWidth + sx) * 4;
+                    for (int c = 0; c < 4; ++c)
+                    {
+                        result[c] += source[srcIdx + c] * w;
+                    }
+                    weightSum += w;
+                }
+            }
+
+            const uint32_t dstIdx = (y * targetWidth + x) * 4;
+            if (weightSum > 0.0f)
+            {
+                for (int c = 0; c < 4; ++c)
+                {
+                    target[dstIdx + c] = static_cast<uint8_t>(
+                        std::min(std::max(result[c] / weightSum, 0.0f), 255.0f));
+                }
+            }
+        }
+    }
+}
+
 struct MemoryBufferContext
 {
     const uint8_t* data = nullptr;
@@ -103,6 +154,29 @@ class GifDecoder::Impl
     std::vector<uint8_t> _bgraPremultipliedCache;  ///< Cache for BGRA premultiplied pixels
     std::shared_ptr<Renderer::IDeviceCommandContext> _deviceContext;  ///< GPU context for scaling
     std::unordered_map<uint32_t, std::shared_ptr<Renderer::ITexture>> _textureCache;  ///< GPU texture cache per frame
+
+    /// Uploads BGRA premultiplied pixels for a frame, creating and caching its texture on first use.
+    bool UploadTexture(uint32_t frameIndex, const uint8_t* pixels)
+    {
+        const size_t byteCount = static_cast<size_t>(_width) * _height * 4;
+        auto it = _textureCache.find(frameIndex);
+        if (it == _textureCache.end() || !it->second)
+        {
+            if (!_deviceContext)
+            {
+                GifBolt::DebugLog("[UpdateGpuTexture] ERROR: No device context for frame %u\n", frameIndex);
+                return false;
+            }
+            auto texture = _deviceContext->CreateTexture(_width, _height, pixels, byteCount);
+            if (!texture)
+            {
+                GifBolt::DebugLog("[UpdateGpuTexture] ERROR: CreateTexture failed for frame %u\n", frameIndex);
+                return false;
+            }
+            it = _textureCache.insert_or_assign(frameIndex, texture).first;
+        }
+        return it->second->Update(pixels, byteCount);
+    }
 
     // Background loading support
     GifFileType* _gif = nullptr;  ///< GIF file handle after slurp
@@ -981,10 +1055,10 @@ const uint8_t* GifDecoder::GetFramePixelsBGRA32PremultipliedScaled(
 
         case ScalingFilter::Bicubic:
         {
-            // Bicubic (Catmull-Rom) interpolation - higher quality
+            // Catmull-Rom, 4x4 neighbourhood
             auto cubicWeight = [](float x) -> float
             {
-                const float a = -0.5f;  // Catmull-Rom parameter
+                const float a = -0.5f;
                 const float absX = std::abs(x);
                 if (absX <= 1.0f)
                 {
@@ -996,62 +1070,16 @@ const uint8_t* GifDecoder::GetFramePixelsBGRA32PremultipliedScaled(
                 }
                 return 0.0f;
             };
-
-            for (uint32_t y = 0; y < targetHeight; ++y)
-            {
-                for (uint32_t x = 0; x < targetWidth; ++x)
-                {
-                    const float srcX = x * xRatio;
-                    const float srcY = y * yRatio;
-                    const int x0 = static_cast<int>(srcX);
-                    const int y0 = static_cast<int>(srcY);
-                    const float dx = srcX - x0;
-                    const float dy = srcY - y0;
-
-                    float result[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-                    float weightSum = 0.0f;
-
-                    // Sample 4x4 neighborhood
-                    for (int j = -1; j <= 2; ++j)
-                    {
-                        for (int i = -1; i <= 2; ++i)
-                        {
-                            const int sx =
-                                std::min(std::max(x0 + i, 0), static_cast<int>(sourceWidth) - 1);
-                            const int sy =
-                                std::min(std::max(y0 + j, 0), static_cast<int>(sourceHeight) - 1);
-                            const float wx = cubicWeight(i - dx);
-                            const float wy = cubicWeight(j - dy);
-                            const float weight = wx * wy;
-
-                            const uint32_t srcIdx = (sy * sourceWidth + sx) * 4;
-                            for (int c = 0; c < 4; ++c)
-                            {
-                                result[c] += sourceBGRA[srcIdx + c] * weight;
-                            }
-                            weightSum += weight;
-                        }
-                    }
-
-                    const uint32_t dstIdx = (y * targetWidth + x) * 4;
-                    if (weightSum > 0.0f)
-                    {
-                        for (int c = 0; c < 4; ++c)
-                        {
-                            scaledCache[dstIdx + c] = static_cast<uint8_t>(
-                                std::min(std::max(result[c] / weightSum, 0.0f), 255.0f));
-                        }
-                    }
-                }
-            }
+            ResampleKernel(sourceBGRA, sourceWidth, sourceHeight, scaledCache.data(), targetWidth,
+                           targetHeight, xRatio, yRatio, -1, 2, cubicWeight);
             break;
         }
 
         case ScalingFilter::Lanczos:
         {
-            // Lanczos-3 resampling - highest quality
+            // Lanczos-3, highest quality
             const float a = 3.0f;
-            auto lanczosWeight = [](float x, float a) -> float
+            auto lanczosWeight = [a](float x) -> float
             {
                 if (std::abs(x) < 0.001f)
                     return 1.0f;
@@ -1061,54 +1089,8 @@ const uint8_t* GifDecoder::GetFramePixelsBGRA32PremultipliedScaled(
                 const float piX = pi * x;
                 return a * std::sin(piX) * std::sin(piX / a) / (piX * piX);
             };
-
-            for (uint32_t y = 0; y < targetHeight; ++y)
-            {
-                for (uint32_t x = 0; x < targetWidth; ++x)
-                {
-                    const float srcX = x * xRatio;
-                    const float srcY = y * yRatio;
-                    const int x0 = static_cast<int>(srcX);
-                    const int y0 = static_cast<int>(srcY);
-                    const float dx = srcX - x0;
-                    const float dy = srcY - y0;
-
-                    float result[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-                    float weightSum = 0.0f;
-
-                    const int radius = static_cast<int>(std::ceil(a));
-                    for (int j = -radius; j <= radius; ++j)
-                    {
-                        for (int i = -radius; i <= radius; ++i)
-                        {
-                            const int sx =
-                                std::min(std::max(x0 + i, 0), static_cast<int>(sourceWidth) - 1);
-                            const int sy =
-                                std::min(std::max(y0 + j, 0), static_cast<int>(sourceHeight) - 1);
-                            const float wx = lanczosWeight(i - dx, a);
-                            const float wy = lanczosWeight(j - dy, a);
-                            const float weight = wx * wy;
-
-                            const uint32_t srcIdx = (sy * sourceWidth + sx) * 4;
-                            for (int c = 0; c < 4; ++c)
-                            {
-                                result[c] += sourceBGRA[srcIdx + c] * weight;
-                            }
-                            weightSum += weight;
-                        }
-                    }
-
-                    const uint32_t dstIdx = (y * targetWidth + x) * 4;
-                    if (weightSum > 0.0f)
-                    {
-                        for (int c = 0; c < 4; ++c)
-                        {
-                            scaledCache[dstIdx + c] = static_cast<uint8_t>(
-                                std::min(std::max(result[c] / weightSum, 0.0f), 255.0f));
-                        }
-                    }
-                }
-            }
+            ResampleKernel(sourceBGRA, sourceWidth, sourceHeight, scaledCache.data(), targetWidth,
+                           targetHeight, xRatio, yRatio, -3, 3, lanczosWeight);
             break;
         }
     }
@@ -1309,41 +1291,12 @@ bool GifDecoder::UpdateGpuTexture(int frameIndex)
         return false;
     }
 
-    // Find or create the cached texture for this frame
-    auto it = this->_pImpl->_textureCache.find(frameIndex);
-    if (it == this->_pImpl->_textureCache.end() || !it->second)
+    const bool updated = this->_pImpl->UploadTexture(static_cast<uint32_t>(frameIndex), pixels);
+    if (!updated)
     {
-        // Texture not cached yet - create and cache it first
-        if (!this->_pImpl->_deviceContext)
-        {
-            GifBolt::DebugLog("[UpdateGpuTexture] ERROR: No device context for frame %d\n", frameIndex);
-            return false;
-        }
-
-        auto texture = this->_pImpl->_deviceContext->CreateTexture(
-            this->_pImpl->_width,
-            this->_pImpl->_height,
-            pixels,
-            this->_pImpl->_width * this->_pImpl->_height * 4);
-
-        if (!texture)
-        {
-            GifBolt::DebugLog("[UpdateGpuTexture] ERROR: CreateTexture failed for frame %d\n", frameIndex);
-            return false;
-        }
-
-        // Cache the texture
-        this->_pImpl->_textureCache[frameIndex] = texture;
-        it = this->_pImpl->_textureCache.find(frameIndex);
+        GifBolt::DebugLog("[UpdateGpuTexture] WARNING: texture upload failed for frame %d\n", frameIndex);
     }
-
-    // Update the texture with the frame data
-    bool updateResult = it->second->Update(pixels, this->_pImpl->_width * this->_pImpl->_height * 4);
-    if (!updateResult)
-    {
-        GifBolt::DebugLog("[UpdateGpuTexture] WARNING: Texture::Update() failed for frame %d\n", frameIndex);
-    }
-    return updateResult;
+    return updated;
 }
 
 bool GifDecoder::AdvanceFrameAndUpdateGpuTexture()
@@ -1364,34 +1317,7 @@ bool GifDecoder::AdvanceFrameAndUpdateGpuTexture()
         return false;
     }
 
-    // Find or create the cached texture for this frame
-    auto it = this->_pImpl->_textureCache.find(this->_pImpl->_gpuRenderFrame);
-    if (it == this->_pImpl->_textureCache.end() || !it->second)
-    {
-        // Create and cache texture
-        if (!this->_pImpl->_deviceContext)
-        {
-            return false;
-        }
-
-        auto texture = this->_pImpl->_deviceContext->CreateTexture(
-            this->_pImpl->_width,
-            this->_pImpl->_height,
-            pixels,
-            this->_pImpl->_width * this->_pImpl->_height * 4);
-
-        if (!texture)
-        {
-            return false;
-        }
-
-        this->_pImpl->_textureCache[this->_pImpl->_gpuRenderFrame] = texture;
-        it = this->_pImpl->_textureCache.find(this->_pImpl->_gpuRenderFrame);
-    }
-
-    // Update the texture with frame data
-    bool updateResult = it->second->Update(pixels, this->_pImpl->_width * this->_pImpl->_height * 4);
-    return updateResult;
+    return this->_pImpl->UploadTexture(this->_pImpl->_gpuRenderFrame, pixels);
 }
 
 void* GifDecoder::GetCurrentGpuTexturePtr() const

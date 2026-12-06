@@ -1,0 +1,237 @@
+// <copyright file="WpfControllerBase.cs" company="GifBolt Contributors">
+// Copyright (c) 2026 GifBolt Contributors. All rights reserved.
+// Licensed under the MIT License. See LICENSE file in the project root for full license information.
+// </copyright>
+// SPDX-License-Identifier: MIT
+// SPDX-FileCopyrightText: 2026 GifBolt Contributors
+
+using System;
+using System.Windows.Controls;
+using System.Windows.Threading;
+
+namespace GifBolt.Wpf
+{
+    /// <summary>
+    /// Everything the WPF controllers share: asynchronous loading, the render timer, pausing while
+    /// the image is hidden and disposal. Derived classes only create the player and draw frames.
+    /// </summary>
+    internal abstract class WpfControllerBase : GifAnimationControllerBase
+    {
+        private readonly string? _sourcePath;
+        private readonly byte[]? _sourceBytes;
+        private DispatcherTimer? _renderTimer;
+        private bool _wasPlayingBeforeHidden;
+        private int _loadId;
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref="WpfControllerBase"/> class and starts loading.
+        /// </summary>
+        /// <param name="image">The Image control to animate.</param>
+        /// <param name="path">The GIF file path, or null when <paramref name="bytes"/> is used.</param>
+        /// <param name="bytes">The GIF data, or null when <paramref name="path"/> is used.</param>
+        /// <param name="onLoaded">Called on the UI thread when loading succeeds.</param>
+        /// <param name="onError">Called on the UI thread when loading fails.</param>
+        protected WpfControllerBase(Image image, string? path, byte[]? bytes, Action? onLoaded, Action<Exception>? onError)
+        {
+            this.Image = image;
+            this._sourcePath = path;
+            this._sourceBytes = bytes;
+            image.IsVisibleChanged += this.OnImageVisibilityChanged;
+            this.BeginLoad(onLoaded, onError);
+        }
+
+        /// <summary>Gets the Image control being animated.</summary>
+        protected Image Image { get; }
+
+        /// <summary>Gets a value indicating whether the controller was disposed.</summary>
+        protected bool IsDisposed { get; private set; }
+
+        /// <summary>Creates the (unloaded) player for this rendering mode. Runs on a worker thread.</summary>
+        /// <returns>A new player.</returns>
+        protected abstract GifPlayer CreatePlayer();
+
+        /// <summary>Optional work after the GIF is loaded, still on the worker thread.</summary>
+        protected virtual void PrepareInBackground()
+        {
+        }
+
+        /// <summary>Creates the visuals and assigns <see cref="Image"/>.Source. Runs on the UI thread.</summary>
+        protected abstract void AttachOnUi();
+
+        /// <summary>Draws a frame. Runs on the UI thread.</summary>
+        /// <param name="frameIndex">The frame to draw.</param>
+        protected abstract void RenderFrame(int frameIndex);
+
+        /// <summary>Releases the derived class's visuals on dispose.</summary>
+        protected virtual void ReleaseVisuals()
+        {
+        }
+
+        /// <inheritdoc/>
+        public override void Play()
+        {
+            if (this.IsDisposed || this.Player == null || this.AnimationContext == System.IntPtr.Zero)
+            {
+                return;
+            }
+
+            base.Play();
+            this.RenderFrame(this.Player.CurrentFrame);
+            this._renderTimer?.Start();
+        }
+
+        /// <inheritdoc/>
+        public override void Pause()
+        {
+            if (this.IsDisposed)
+            {
+                return;
+            }
+
+            base.Pause();
+            this._renderTimer?.Stop();
+        }
+
+        /// <inheritdoc/>
+        public override void Stop()
+        {
+            base.Stop();
+            this._renderTimer?.Stop();
+        }
+
+        /// <inheritdoc/>
+        public override void Dispose()
+        {
+            // Flag first so queued callbacks and ticks do nothing.
+            this.IsDisposed = true;
+            this._loadId = int.MinValue;
+            this.Image.IsVisibleChanged -= this.OnImageVisibilityChanged;
+            this._renderTimer?.Stop();
+            this._renderTimer = null;
+            this.Player?.Stop();
+            base.Dispose();
+            this.ReleaseVisuals();
+
+            if (this.Image.Dispatcher.CheckAccess())
+            {
+                this.ClearSource();
+            }
+            else
+            {
+                this.Image.Dispatcher.BeginInvoke(new Action(this.ClearSource));
+            }
+
+            GC.SuppressFinalize(this);
+        }
+
+        private void ClearSource()
+        {
+            try
+            {
+                this.Image.Source = null;
+            }
+            catch
+            {
+                // The image may already be torn down.
+            }
+        }
+
+        private void BeginLoad(Action? onLoaded, Action<Exception>? onError)
+        {
+            int id = unchecked(++this._loadId);
+
+            bool Stale() => this.IsDisposed || this._loadId != id;
+            void Post(Action action) => this.Image.Dispatcher.BeginInvoke(action);
+
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                try
+                {
+                    if (Stale())
+                    {
+                        return;
+                    }
+
+                    GifPlayer player = this.CreatePlayer();
+                    if (!TryLoadSource(player, this._sourcePath, this._sourceBytes, out Exception? error))
+                    {
+                        if (!Stale())
+                        {
+                            Post(() => onError?.Invoke(error!));
+                        }
+
+                        return;
+                    }
+
+                    this.Player = player;
+                    this.PrepareInBackground();
+
+                    Post(() =>
+                    {
+                        if (Stale())
+                        {
+                            return;
+                        }
+
+                        try
+                        {
+                            this.AttachOnUi();
+                            this._renderTimer = new DispatcherTimer(DispatcherPriority.Render)
+                            {
+                                Interval = TimeSpan.FromMilliseconds(GifPlayer.MinRenderIntervalMs),
+                            };
+                            this._renderTimer.Tick += this.OnTimerTick;
+
+                            // The context must exist, with the pending repeat behavior applied, before onLoaded plays.
+                            this.CreateContext();
+                            onLoaded?.Invoke();
+                        }
+                        catch (Exception ex)
+                        {
+                            if (!Stale())
+                            {
+                                onError?.Invoke(ex);
+                            }
+                        }
+                    });
+                }
+                catch (Exception ex)
+                {
+                    if (!Stale())
+                    {
+                        Post(() => onError?.Invoke(ex));
+                    }
+                }
+            });
+        }
+
+        private void OnTimerTick(object? sender, EventArgs e)
+        {
+            if (this.IsDisposed)
+            {
+                return;
+            }
+
+            this.RunTick(this.RenderFrame, fps => AnimationBehavior.SetFpsText(this.Image, fps));
+        }
+
+        private void OnImageVisibilityChanged(object sender, System.Windows.DependencyPropertyChangedEventArgs e)
+        {
+            if (this.IsDisposed || this.AnimationContext == System.IntPtr.Zero)
+            {
+                return;
+            }
+
+            if (!this.Image.IsVisible && this.IsPlaying)
+            {
+                this._wasPlayingBeforeHidden = true;
+                this.Pause();
+            }
+            else if (this.Image.IsVisible && this._wasPlayingBeforeHidden)
+            {
+                this._wasPlayingBeforeHidden = false;
+                this.Play();
+            }
+        }
+    }
+}

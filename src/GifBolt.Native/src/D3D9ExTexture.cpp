@@ -22,6 +22,36 @@ namespace GifBolt
 namespace Renderer
 {
 
+namespace
+{
+/// Copies tightly packed BGRA rows into a CPU-lockable surface, honouring its pitch.
+HRESULT FillSurface(IDirect3DSurface9* lockable, const uint8_t* src, uint32_t width, uint32_t height)
+{
+    D3DLOCKED_RECT locked = {};
+    HRESULT hr = lockable->LockRect(&locked, nullptr, 0);
+    if (FAILED(hr))
+    {
+        return hr;
+    }
+    uint8_t* dest = reinterpret_cast<uint8_t*>(locked.pBits);
+    for (uint32_t y = 0; y < height; y++)
+    {
+        std::memcpy(dest + y * locked.Pitch, src + y * width * 4, width * 4);
+    }
+    lockable->UnlockRect();
+    return S_OK;
+}
+
+/// Fills a lockable surface, then pushes it to its GPU surface.
+template <typename Device>
+HRESULT UploadToSurface(Device* device, IDirect3DSurface9* lockable, IDirect3DSurface9* gpu,
+                        const uint8_t* src, uint32_t width, uint32_t height)
+{
+    HRESULT hr = FillSurface(lockable, src, width, height);
+    return FAILED(hr) ? hr : device->UpdateSurface(lockable, nullptr, gpu, nullptr);
+}
+}  // namespace
+
 struct D3D9ExTexture::Impl
 {
     uint32_t width;
@@ -95,40 +125,10 @@ struct D3D9ExTexture::Impl
             // initialData is already BGRA premultiplied from GetFramePixelsBGRA32Premultiplied
 
             // Upload to both lockable surfaces for consistent state
-            D3DLOCKED_RECT locked = {};
-            
-            // Copy to primary lockable surface
-            hr = lockableSurface->LockRect(&locked, nullptr, 0);
-            if (SUCCEEDED(hr))
-            {
-                uint8_t* dest = reinterpret_cast<uint8_t*>(locked.pBits);
-                const uint8_t* src = reinterpret_cast<const uint8_t*>(initialData);
-                for (uint32_t y = 0; y < height; y++)
-                {
-                    std::memcpy(dest + y * locked.Pitch, src + y * width * 4, width * 4);
-                }
-                lockableSurface->UnlockRect();
+            const uint8_t* src = reinterpret_cast<const uint8_t*>(initialData);
+            hr = UploadToSurface(device, lockableSurface.Get(), d3d9Surface.Get(), src, width, height);
+            hr = UploadToSurface(device, lockableSurfaceAlt.Get(), d3d9SurfaceAlt.Get(), src, width, height);
 
-                // Copy from primary lockable to primary GPU surface
-                hr = device->UpdateSurface(lockableSurface.Get(), nullptr, d3d9Surface.Get(), nullptr);
-            }
-            
-            // Copy to alternate lockable surface
-            hr = lockableSurfaceAlt->LockRect(&locked, nullptr, 0);
-            if (SUCCEEDED(hr))
-            {
-                uint8_t* dest = reinterpret_cast<uint8_t*>(locked.pBits);
-                const uint8_t* src = reinterpret_cast<const uint8_t*>(initialData);
-                for (uint32_t y = 0; y < height; y++)
-                {
-                    std::memcpy(dest + y * locked.Pitch, src + y * width * 4, width * 4);
-                }
-                lockableSurfaceAlt->UnlockRect();
-
-                // Copy from alternate lockable to alternate GPU surface
-                hr = device->UpdateSurface(lockableSurfaceAlt.Get(), nullptr, d3d9SurfaceAlt.Get(), nullptr);
-            }
-            
             // CRITICAL: Ensure GPU has fully completed the surface updates before texture is used
             if (SUCCEEDED(hr))
             {
@@ -206,7 +206,7 @@ bool D3D9ExTexture::Update(const void* data, size_t dataSize)
     {
         return false;
     }
-    
+
     // Determine which surfaces to update (the ones NOT currently being displayed)
     IDirect3DSurface9* updateLockable = _impl->displayingAlt ? _impl->lockableSurface.Get() : _impl->lockableSurfaceAlt.Get();
     IDirect3DSurface9* updateGPUSurface = _impl->displayingAlt ? _impl->d3d9Surface.Get() : _impl->d3d9SurfaceAlt.Get();
@@ -225,22 +225,12 @@ bool D3D9ExTexture::Update(const void* data, size_t dataSize)
     }
 
     // Lock the update lockable surface (render target surfaces cannot be locked)
-    D3DLOCKED_RECT locked = {};
-    HRESULT hr = updateLockable->LockRect(&locked, nullptr, 0);
+    HRESULT hr = FillSurface(updateLockable, reinterpret_cast<const uint8_t*>(data), _impl->width, _impl->height);
     if (FAILED(hr))
     {
         return false;
     }
 
-    // Copy data row-by-row to respect pitch
-    uint8_t* dest = reinterpret_cast<uint8_t*>(locked.pBits);
-    const uint8_t* src = reinterpret_cast<const uint8_t*>(data);
-    for (uint32_t y = 0; y < _impl->height; y++)
-    {
-        std::memcpy(dest + y * locked.Pitch, src + y * _impl->width * 4, _impl->width * 4);
-    }
-    updateLockable->UnlockRect();
-    
     // Transfer from CPU surface to GPU texture surface (the non-displayed one)
     IDirect3DDevice9* device = nullptr;
     if (_impl->d3d9Texture)
@@ -249,7 +239,7 @@ bool D3D9ExTexture::Update(const void* data, size_t dataSize)
         if (SUCCEEDED(hr) && device)
         {
             hr = device->UpdateSurface(updateLockable, nullptr, updateGPUSurface, nullptr);
-            
+
             // CRITICAL: Ensure GPU has fully completed the surface update before swapping display surfaces
             if (SUCCEEDED(hr))
             {
@@ -265,11 +255,11 @@ bool D3D9ExTexture::Update(const void* data, size_t dataSize)
                     }
                     query->Release();
                 }
-                
+
                 // SUCCESS: Now swap which surface is displayed for next frame
                 _impl->displayingAlt = !_impl->displayingAlt;
             }
-            
+
             device->Release();
             return SUCCEEDED(hr);
         }
@@ -287,7 +277,7 @@ void* D3D9ExTexture::GetNativeTexturePtr()
 
     // Return the surface currently being displayed, not the one being updated
     IDirect3DSurface9* displaySurface = _impl->displayingAlt ? _impl->d3d9SurfaceAlt.Get() : _impl->d3d9Surface.Get();
-    
+
     if (!displaySurface)
     {
         return nullptr;
@@ -297,7 +287,7 @@ void* D3D9ExTexture::GetNativeTexturePtr()
     static int getCount = 0;
     if (++getCount % 60 == 0)  // Log every 60th call to reduce noise
     {
-        GifBolt::DebugLog("[GetNativeTexturePtr] Call #%d, returning %s surface\n", 
+        GifBolt::DebugLog("[GetNativeTexturePtr] Call #%d, returning %s surface\n",
                  getCount, _impl->displayingAlt ? "Alt" : "Primary");
     }
 
@@ -313,7 +303,7 @@ void* D3D9ExTexture::GetSharedResourceHandle() const
     {
         return nullptr;
     }
-    
+
     // Return the handle for the surface currently being displayed
     return _impl->displayingAlt ? _impl->sharedHandleAlt : _impl->sharedHandle;
 }

@@ -49,4 +49,7 @@
     <None Include="../GifBolt.Core/runtimes/linux-x64/native/libGifBolt.Native.so" Pack="true" PackagePath="runtimes/linux-x64/native/" Condition="Exists('../GifBolt.Core/runtimes/linux-x64/native/libGifBolt.Native.so') AND ('$(RuntimeIdentifier)' == 'linux-x64' OR '$(RuntimeIdentifier)' == '')" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="..\GifBolt.Core\GlobalSuppressions.cs" Link="GlobalSuppressions.cs" />
+  </ItemGroup>
 </Project>

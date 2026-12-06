@@ -147,6 +147,88 @@ class AnimationContext
     int m_isLooping;         ///< 1 if GIF loops, 0 for single playback
 };
 
+namespace
+{
+/// Copies byteCount bytes into a new PixelBuffer; nullptr when there is nothing to copy or allocation fails.
+gb_pixel_buffer_t CopyToPixelBuffer(const void* data, int byteCount)
+{
+    if (data == nullptr || byteCount <= 0)
+    {
+        return nullptr;
+    }
+    try
+    {
+        auto* pixelBuf = new PixelBuffer(static_cast<size_t>(byteCount));
+        pixelBuf->CopyFrom(data, static_cast<size_t>(byteCount));
+        return reinterpret_cast<gb_pixel_buffer_t>(pixelBuf);
+    }
+    catch (...)
+    {
+        return nullptr;
+    }
+}
+
+/// Shared body of the frame pixel getters: validates arguments, fetches the frame and reports its
+/// size. pixelsOf(decoder, frame, index) returns the pixel pointer to hand out (or nullptr).
+template <typename PixelsFn>
+const void* FramePixels(gb_decoder_t decoder, int index, int* byteCount, PixelsFn pixelsOf)
+{
+    if (byteCount != nullptr)
+    {
+        *byteCount = 0;
+    }
+    if (decoder == nullptr || index < 0)
+    {
+        return nullptr;
+    }
+    try
+    {
+        auto* dec = reinterpret_cast<GifDecoder*>(decoder);
+        const GifFrame& frame = dec->GetFrame(static_cast<uint32_t>(index));
+        const void* pixels = pixelsOf(*dec, frame, static_cast<uint32_t>(index));
+        if (pixels != nullptr && byteCount != nullptr)
+        {
+            // frame.pixels.size() is in uint32_t units
+            *byteCount = static_cast<int>(frame.pixels.size() * sizeof(uint32_t));
+        }
+        return pixels;
+    }
+    catch (...)
+    {
+        return nullptr;
+    }
+}
+
+/// Advances one frame in a sequence, looping or completing according to repeatCount
+/// (-1 infinite, >0 remaining repeats, 0 none).
+gb_frame_advance_result_s AdvanceSequence(int currentFrame, int frameCount, int repeatCount)
+{
+    gb_frame_advance_result_s result = {currentFrame, 0, repeatCount};
+    if (frameCount < 1)
+    {
+        result.isComplete = 1;
+        return result;
+    }
+
+    int nextFrame = currentFrame + 1;
+    if (nextFrame < frameCount)
+    {
+        result.nextFrame = nextFrame;
+    }
+    else if (repeatCount == -1 || repeatCount > 0)
+    {
+        result.nextFrame = 0;
+        result.updatedRepeatCount = repeatCount == -1 ? -1 : repeatCount - 1;
+    }
+    else
+    {
+        result.isComplete = 1;
+        result.updatedRepeatCount = 0;
+    }
+    return result;
+}
+}  // namespace
+
 extern "C"
 {
     GB_API void gb_decoder_set_min_frame_delay_ms(gb_decoder_t decoder, int minDelayMs)
@@ -336,72 +418,17 @@ extern "C"
     GB_API const void* gb_decoder_get_frame_pixels_rgba32(gb_decoder_t decoder, int index,
                                                           int* byteCount)
     {
-        if (byteCount != nullptr)
-        {
-            *byteCount = 0;
-        }
-        if (decoder == nullptr)
-        {
-            return nullptr;
-        }
-        auto* ptr = reinterpret_cast<GifDecoder*>(decoder);
-        if (index < 0)
-        {
-            return nullptr;
-        }
-        try
-        {
-            const GifFrame& f = ptr->GetFrame(static_cast<uint32_t>(index));
-            if (byteCount != nullptr)
-            {
-                // f.pixels.size() is in uint32_t units (RGBA32)
-                *byteCount = static_cast<int>(f.pixels.size() * sizeof(uint32_t));
-            }
-            return reinterpret_cast<const void*>(f.pixels.data());
-        }
-        catch (...)
-        {
-            return nullptr;
-        }
+        return FramePixels(decoder, index, byteCount,
+                           [](GifDecoder&, const GifFrame& frame, uint32_t)
+                           { return static_cast<const void*>(frame.pixels.data()); });
     }
 
     GB_API const void* gb_decoder_get_frame_pixels_bgra32_premultiplied(gb_decoder_t decoder,
                                                                         int index, int* byteCount)
     {
-        if (byteCount != nullptr)
-        {
-            *byteCount = 0;
-        }
-        if (decoder == nullptr)
-        {
-            return nullptr;
-        }
-        auto* ptr = reinterpret_cast<GifDecoder*>(decoder);
-        if (index < 0)
-        {
-            return nullptr;
-        }
-        try
-        {
-            const uint8_t* bgraPixels =
-                ptr->GetFramePixelsBGRA32Premultiplied(static_cast<uint32_t>(index));
-            if (bgraPixels == nullptr)
-            {
-                return nullptr;
-            }
-
-            if (byteCount != nullptr)
-            {
-                // Get frame dimensions to calculate byte count
-                const GifFrame& f = ptr->GetFrame(static_cast<uint32_t>(index));
-                *byteCount = static_cast<int>(f.pixels.size() * sizeof(uint32_t));
-            }
-            return reinterpret_cast<const void*>(bgraPixels);
-        }
-        catch (...)
-        {
-            return nullptr;
-        }
+        return FramePixels(decoder, index, byteCount,
+                           [](GifDecoder& dec, const GifFrame&, uint32_t i)
+                           { return static_cast<const void*>(dec.GetFramePixelsBGRA32Premultiplied(i)); });
     }
 
     GB_API const void* gb_decoder_get_frame_pixels_bgra32_premultiplied_scaled(
@@ -471,41 +498,13 @@ extern "C"
         {
             return 0;
         }
-        if (decoder == nullptr)
+        const void* pixels = gb_decoder_get_frame_pixels_rgba32(decoder, index, byteCount);
+        *buffer = CopyToPixelBuffer(pixels, *byteCount);
+        if (*buffer == nullptr)
         {
-            *buffer = nullptr;
             *byteCount = 0;
-            return 0;
         }
-        auto* ptr = reinterpret_cast<GifDecoder*>(decoder);
-        if (index < 0)
-        {
-            *buffer = nullptr;
-            *byteCount = 0;
-            return 0;
-        }
-        try
-        {
-            const GifFrame& f = ptr->GetFrame(static_cast<uint32_t>(index));
-            // Create a pixel buffer with a copy of the pixel data
-            auto pixelBuf = new PixelBuffer(f.pixels.size() * sizeof(uint32_t));
-            if (!pixelBuf)
-            {
-                *buffer = nullptr;
-                *byteCount = 0;
-                return 0;
-            }
-            pixelBuf->CopyFrom(f.pixels.data(), f.pixels.size() * sizeof(uint32_t));
-            *buffer = reinterpret_cast<gb_pixel_buffer_t>(pixelBuf);
-            *byteCount = static_cast<int>(f.pixels.size() * sizeof(uint32_t));
-            return 1;
-        }
-        catch (...)
-        {
-            *buffer = nullptr;
-            *byteCount = 0;
-            return 0;
-        }
+        return *buffer != nullptr ? 1 : 0;
     }
 
     GB_API int gb_decoder_get_frame_pixels_bgra32_premultiplied_buffer(gb_decoder_t decoder, int index,
@@ -515,52 +514,13 @@ extern "C"
         {
             return 0;
         }
-        if (decoder == nullptr)
+        const void* pixels = gb_decoder_get_frame_pixels_bgra32_premultiplied(decoder, index, byteCount);
+        *buffer = CopyToPixelBuffer(pixels, *byteCount);
+        if (*buffer == nullptr)
         {
-            *buffer = nullptr;
             *byteCount = 0;
-            return 0;
         }
-        auto* ptr = reinterpret_cast<GifDecoder*>(decoder);
-        if (index < 0)
-        {
-            *buffer = nullptr;
-            *byteCount = 0;
-            return 0;
-        }
-        try
-        {
-            const uint8_t* bgraPixels = ptr->GetFramePixelsBGRA32Premultiplied(static_cast<uint32_t>(index));
-            if (bgraPixels == nullptr)
-            {
-                *buffer = nullptr;
-                *byteCount = 0;
-                return 0;
-            }
-
-            // Get frame dimensions to calculate byte count
-            const GifFrame& f = ptr->GetFrame(static_cast<uint32_t>(index));
-            size_t sizeInBytes = f.pixels.size() * sizeof(uint32_t);
-
-            // Create a pixel buffer with the BGRA data
-            auto pixelBuf = new PixelBuffer(sizeInBytes);
-            if (!pixelBuf)
-            {
-                *buffer = nullptr;
-                *byteCount = 0;
-                return 0;
-            }
-            pixelBuf->CopyFrom(bgraPixels, sizeInBytes);
-            *buffer = reinterpret_cast<gb_pixel_buffer_t>(pixelBuf);
-            *byteCount = static_cast<int>(sizeInBytes);
-            return 1;
-        }
-        catch (...)
-        {
-            *buffer = nullptr;
-            *byteCount = 0;
-            return 0;
-        }
+        return *buffer != nullptr ? 1 : 0;
     }
 
     GB_API int gb_decoder_get_frame_pixels_bgra32_premultiplied_scaled_buffer(
@@ -571,68 +531,16 @@ extern "C"
         {
             return 0;
         }
-        if (decoder == nullptr)
+        const void* pixels = gb_decoder_get_frame_pixels_bgra32_premultiplied_scaled(
+            decoder, index, targetWidth, targetHeight, outWidth, outHeight, byteCount, filterType);
+        *buffer = CopyToPixelBuffer(pixels, *byteCount);
+        if (*buffer == nullptr)
         {
-            *buffer = nullptr;
             *outWidth = 0;
             *outHeight = 0;
             *byteCount = 0;
-            return 0;
         }
-        auto* ptr = reinterpret_cast<GifDecoder*>(decoder);
-        if (index < 0 || targetWidth <= 0 || targetHeight <= 0)
-        {
-            *buffer = nullptr;
-            *outWidth = 0;
-            *outHeight = 0;
-            *byteCount = 0;
-            return 0;
-        }
-        try
-        {
-            uint32_t actualWidth = 0;
-            uint32_t actualHeight = 0;
-            const uint8_t* bgraPixels = ptr->GetFramePixelsBGRA32PremultipliedScaled(
-                static_cast<uint32_t>(index), static_cast<uint32_t>(targetWidth),
-                static_cast<uint32_t>(targetHeight), actualWidth, actualHeight,
-                static_cast<ScalingFilter>(filterType));
-
-            if (bgraPixels == nullptr)
-            {
-                *buffer = nullptr;
-                *outWidth = 0;
-                *outHeight = 0;
-                *byteCount = 0;
-                return 0;
-            }
-
-            size_t sizeInBytes = static_cast<size_t>(actualWidth) * actualHeight * 4;
-
-            // Create a pixel buffer with the scaled BGRA data
-            auto pixelBuf = new PixelBuffer(sizeInBytes);
-            if (!pixelBuf)
-            {
-                *buffer = nullptr;
-                *outWidth = 0;
-                *outHeight = 0;
-                *byteCount = 0;
-                return 0;
-            }
-            pixelBuf->CopyFrom(bgraPixels, sizeInBytes);
-            *buffer = reinterpret_cast<gb_pixel_buffer_t>(pixelBuf);
-            *outWidth = static_cast<int>(actualWidth);
-            *outHeight = static_cast<int>(actualHeight);
-            *byteCount = static_cast<int>(sizeInBytes);
-            return 1;
-        }
-        catch (...)
-        {
-            *buffer = nullptr;
-            *outWidth = 0;
-            *outHeight = 0;
-            *byteCount = 0;
-            return 0;
-        }
+        return *buffer != nullptr ? 1 : 0;
     }
 
     GB_API const void* gb_pixel_buffer_get_data(gb_pixel_buffer_t buffer)
@@ -910,108 +818,20 @@ extern "C"
         return frameDelayMs;
     }
 
-    GB_API gb_frame_advance_result_s gb_decoder_advance_frame(
-        int currentFrame, int frameCount, int repeatCount)
+    GB_API gb_frame_advance_result_s gb_decoder_advance_frame(int currentFrame, int frameCount,
+                                                              int repeatCount)
     {
-        gb_frame_advance_result_s result = {currentFrame, 0, repeatCount};
-
-        if (frameCount < 1)
-        {
-            result.isComplete = 1;
-            return result;
-        }
-
-        int nextFrame = currentFrame + 1;
-
-        // Check if we've reached the end of the frame sequence
-        if (nextFrame >= frameCount)
-        {
-            // Determine if we should loop
-            if (repeatCount == -1)
-            {
-                // Infinite loop
-                result.nextFrame = 0;
-                result.isComplete = 0;
-                result.updatedRepeatCount = -1;
-            }
-            else if (repeatCount > 0)
-            {
-                // Finite repeats remaining
-                result.nextFrame = 0;
-                result.isComplete = 0;
-                result.updatedRepeatCount = repeatCount - 1;
-            }
-            else
-            {
-                // No more repeats; animation is complete
-                result.nextFrame = currentFrame;
-                result.isComplete = 1;
-                result.updatedRepeatCount = 0;
-            }
-        }
-        else
-        {
-            // Normal frame advance within the sequence
-            result.nextFrame = nextFrame;
-            result.isComplete = 0;
-            result.updatedRepeatCount = repeatCount;
-        }
-
-        return result;
+        return AdvanceSequence(currentFrame, frameCount, repeatCount);
     }
 
     GB_API gb_frame_advance_timed_result_s gb_decoder_advance_frame_timed(
         int currentFrame, int frameCount, int repeatCount, int rawFrameDelayMs, int minFrameDelayMs)
     {
-        gb_frame_advance_timed_result_s result = {currentFrame, 0, repeatCount, rawFrameDelayMs};
-
-        // Compute effective frame delay (applying minimum threshold)
-        result.effectiveDelayMs = rawFrameDelayMs < minFrameDelayMs ? minFrameDelayMs : rawFrameDelayMs;
-
-        // Validate frame count
-        if (frameCount < 1)
-        {
-            result.isComplete = 1;
-            return result;
-        }
-
-        // Perform frame advancement
-        int nextFrame = currentFrame + 1;
-
-        // Check if we've reached the end of the frame sequence
-        if (nextFrame >= frameCount)
-        {
-            // Determine if we should loop
-            if (repeatCount == -1)
-            {
-                // Infinite loop
-                result.nextFrame = 0;
-                result.isComplete = 0;
-                result.updatedRepeatCount = -1;
-            }
-            else if (repeatCount > 0)
-            {
-                // Finite repeats remaining
-                result.nextFrame = 0;
-                result.isComplete = 0;
-                result.updatedRepeatCount = repeatCount - 1;
-            }
-            else
-            {
-                // No more repeats; animation is complete
-                result.nextFrame = currentFrame;
-                result.isComplete = 1;
-                result.updatedRepeatCount = 0;
-            }
-        }
-        else
-        {
-            // Normal frame advance within the sequence
-            result.nextFrame = nextFrame;
-            result.isComplete = 0;
-            result.updatedRepeatCount = repeatCount;
-        }
-
+        gb_frame_advance_result_s step = AdvanceSequence(currentFrame, frameCount, repeatCount);
+        gb_frame_advance_timed_result_s result = {step.nextFrame, step.isComplete,
+                                                  step.updatedRepeatCount,
+                                                  rawFrameDelayMs < minFrameDelayMs ? minFrameDelayMs
+                                                                                    : rawFrameDelayMs};
         return result;
     }
 

@@ -92,6 +92,87 @@ namespace GifBolt
         }
 
         /// <summary>
+        /// Loads a GIF from a file or from memory into <paramref name="player"/>.
+        /// On failure the player is disposed.
+        /// </summary>
+        /// <param name="player">A new, unloaded player.</param>
+        /// <param name="path">The file path, used when <paramref name="bytes"/> is null.</param>
+        /// <param name="bytes">The GIF data.</param>
+        /// <param name="error">The failure description when this returns false.</param>
+        /// <returns>true when the GIF loaded.</returns>
+        protected static bool TryLoadSource(GifPlayer player, string? path, byte[]? bytes, out Exception? error)
+        {
+            bool loaded = bytes != null ? player.Load(bytes) : path != null && player.Load(path);
+            if (loaded)
+            {
+                error = null;
+                return true;
+            }
+
+            player.Dispose();
+            error = new InvalidOperationException(bytes != null
+                ? "Failed to load GIF from in-memory bytes."
+                : $"Failed to load GIF from path: {path}. File may not exist or be corrupt.");
+            return false;
+        }
+
+        /// <summary>
+        /// Decodes a frame as premultiplied BGRA32: at native size when no scaling filter is set,
+        /// otherwise scaled to the display size with the current filter.
+        /// </summary>
+        /// <param name="frameIndex">The frame to decode.</param>
+        /// <param name="displayWidth">The target width; below 10 the native size is used.</param>
+        /// <param name="displayHeight">The target height; below 10 the native size is used.</param>
+        /// <param name="width">The width of the returned pixels.</param>
+        /// <param name="height">The height of the returned pixels.</param>
+        /// <returns>The pixels, or null when decoding failed.</returns>
+        protected byte[]? GetFramePixels(int frameIndex, int displayWidth, int displayHeight, out int width, out int height)
+        {
+            width = 0;
+            height = 0;
+            GifPlayer? player = this.Player;
+            if (player == null)
+            {
+                return null;
+            }
+
+            PixelBuffer buffer;
+            if (this.CurrentScalingFilter == ScalingFilter.None)
+            {
+                if (!player.TryGetFramePixelsBgra32PremultipliedBuffer(frameIndex, out buffer))
+                {
+                    return null;
+                }
+
+                width = player.Width;
+                height = player.Height;
+            }
+            else
+            {
+                if (displayWidth < 10 || displayHeight < 10)
+                {
+                    displayWidth = player.Width;
+                    displayHeight = player.Height;
+                }
+
+                if (!player.TryGetFramePixelsBgra32PremultipliedScaledBuffer(
+                    frameIndex, displayWidth, displayHeight, out buffer, out width, out height, filter: this.CurrentScalingFilter))
+                {
+                    return null;
+                }
+            }
+
+            try
+            {
+                return buffer.IsValid && buffer.SizeInBytes > 0 ? buffer.ToArray() : null;
+            }
+            finally
+            {
+                buffer.Dispose();
+            }
+        }
+
+        /// <summary>
         /// Sets the minimum frame delay in milliseconds.
         /// </summary>
         /// <param name="minDelayMs">The minimum frame delay; ignored when not positive.</param>
@@ -147,6 +228,34 @@ namespace GifBolt
             frame = result.NextFrame;
             effectiveDelayMs = result.EffectiveDelayMs;
             return TickResult.Frame;
+        }
+
+        /// <summary>
+        /// One timer tick: advances when a frame is due, renders it and reports FPS about once per second.
+        /// Render errors are swallowed so the animation loop keeps running.
+        /// </summary>
+        /// <param name="renderFrame">Draws the given frame.</param>
+        /// <param name="reportFps">Receives the FPS diagnostics line.</param>
+        protected void RunTick(Action<int> renderFrame, Action<string> reportFps)
+        {
+            try
+            {
+                if (this.AdvanceTick(out int frame, out int delayMs) != TickResult.Frame)
+                {
+                    return;
+                }
+
+                renderFrame(frame);
+                string? fps = this.FrameShown(frame, delayMs);
+                if (fps != null)
+                {
+                    reportFps(fps);
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[GifBolt] render error {ex.GetType().Name}: {ex.Message}");
+            }
         }
 
         /// <summary>

@@ -470,44 +470,6 @@ namespace GifBolt.Internal
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         private delegate uint GbDecoderCalculateAdaptiveCacheSizeDelegate(int frameCount, float cachePercentage, uint minCachedFrames, uint maxCachedFrames);
 
-        /// <summary>
-        /// Animation state snapshot structure.
-        /// </summary>
-        [StructLayout(LayoutKind.Sequential)]
-        public struct AnimationState
-        {
-            /// <summary>Gets the currently displayed frame index (0-based).</summary>
-            public int CurrentFrame;
-
-            /// <summary>Gets the repeat count (-1=infinite, 0=complete, >0=remaining).</summary>
-            public int RepeatCount;
-
-            /// <summary>Gets 1 if animation is playing, 0 if paused/stopped.</summary>
-            public int IsPlaying;
-
-            /// <summary>Gets 1 if animation loops, 0 for single playback.</summary>
-            public int IsLooping;
-        }
-
-        /// <summary>
-        /// Result of animation context advance operation.
-        /// </summary>
-        [StructLayout(LayoutKind.Sequential)]
-        public struct AnimationAdvanceResult
-        {
-            /// <summary>Gets the next frame index.</summary>
-            public int NextFrame;
-
-            /// <summary>Gets 1 if animation is complete, 0 otherwise.</summary>
-            public int IsComplete;
-
-            /// <summary>Gets the updated repeat count.</summary>
-            public int UpdatedRepeatCount;
-
-            /// <summary>Gets the effective frame delay in milliseconds.</summary>
-            public int EffectiveDelayMs;
-        }
-
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         private delegate IntPtr GbAnimationContextCreateDelegate(int frameCount, int loopCount, IntPtr repeatBehavior);
 
@@ -535,6 +497,35 @@ namespace GifBolt.Internal
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         private delegate void GbAnimationContextSetCurrentFrameDelegate(IntPtr context, int frameIndex);
 
+        /// <summary>
+        /// Builds the ordered list of places to look for the native library: next to the assembly,
+        /// the application base directory, the current directory, then the bare name (system search).
+        /// </summary>
+        private static string[] SearchPaths(string fileName, bool includeArchFolders)
+        {
+            string arch = Environment.Is64BitProcess ? "x64" : "x86";
+            string[] roots =
+            {
+                System.IO.Path.GetDirectoryName(typeof(Native).Assembly.Location) ?? string.Empty,
+                AppDomain.CurrentDomain.BaseDirectory,
+                Environment.CurrentDirectory,
+            };
+
+            var paths = new System.Collections.Generic.List<string>();
+            foreach (string root in roots)
+            {
+                if (includeArchFolders)
+                {
+                    paths.Add(System.IO.Path.Combine(root, arch, fileName));
+                }
+
+                paths.Add(System.IO.Path.Combine(root, fileName));
+            }
+
+            paths.Add(fileName);
+            return paths.ToArray();
+        }
+
 #if NET6_0_OR_GREATER
         /// <summary>
         /// Cross-platform native library loading for .NET 6+.
@@ -544,44 +535,24 @@ namespace GifBolt.Internal
         {
             const string baseName = "GifBolt.Native";
             string libraryName;
-            string[] searchPaths;
-
             if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
             {
                 libraryName = $"{baseName}.dll";
-                searchPaths = new[]
-                {
-                    System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, libraryName),
-                    System.IO.Path.Combine(System.IO.Path.GetDirectoryName(typeof(Native).Assembly.Location) ?? string.Empty, libraryName),
-                    libraryName,
-                };
             }
             else if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
             {
                 libraryName = $"lib{baseName}.dylib";
-                searchPaths = new[]
-                {
-                    System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, libraryName),
-                    System.IO.Path.Combine(System.IO.Path.GetDirectoryName(typeof(Native).Assembly.Location) ?? string.Empty, libraryName),
-                    System.IO.Path.Combine(Environment.CurrentDirectory, libraryName),
-                    libraryName,
-                };
             }
             else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
             {
                 libraryName = $"lib{baseName}.so";
-                searchPaths = new[]
-                {
-                    System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, libraryName),
-                    System.IO.Path.Combine(System.IO.Path.GetDirectoryName(typeof(Native).Assembly.Location) ?? string.Empty, libraryName),
-                    System.IO.Path.Combine(Environment.CurrentDirectory, libraryName),
-                    libraryName,
-                };
             }
             else
             {
-                throw new PlatformNotSupportedException($"Unsupported platform for GifBolt.Native");
+                throw new PlatformNotSupportedException("Unsupported platform for GifBolt.Native");
             }
+
+            string[] searchPaths = SearchPaths(libraryName, includeArchFolders: false);
 
             DllNotFoundException? lastException = null;
             foreach (string searchPath in searchPaths)
@@ -622,42 +593,7 @@ namespace GifBolt.Internal
         {
             const string dllName = "GifBolt.Native";
 
-            // Determine processor architecture
-            string archFolder = Environment.Is64BitProcess ? "x64" : "x86";
-
-            // Try multiple paths to find the native DLL
-            string[] searchPaths = new[]
-            {
-                // Current directory with architecture subfolder
-                System.IO.Path.Combine(
-                    System.IO.Path.GetDirectoryName(typeof(Native).Assembly.Location) ?? string.Empty,
-                    archFolder,
-                    dllName + ".dll"),
-                // Assembly directory (direct)
-                System.IO.Path.Combine(
-                    System.IO.Path.GetDirectoryName(typeof(Native).Assembly.Location) ?? string.Empty,
-                    dllName + ".dll"),
-                // App base directory with architecture subfolder
-                System.IO.Path.Combine(
-                    AppDomain.CurrentDomain.BaseDirectory,
-                    archFolder,
-                    dllName + ".dll"),
-                // App base directory (direct)
-                System.IO.Path.Combine(
-                    AppDomain.CurrentDomain.BaseDirectory,
-                    dllName + ".dll"),
-                // Current working directory with architecture subfolder
-                System.IO.Path.Combine(
-                    Environment.CurrentDirectory,
-                    archFolder,
-                    dllName + ".dll"),
-                // Current working directory (direct)
-                System.IO.Path.Combine(
-                    Environment.CurrentDirectory,
-                    dllName + ".dll"),
-                // Just the DLL name (system PATH)
-                dllName + ".dll",
-            };
+            string[] searchPaths = SearchPaths(dllName + ".dll", includeArchFolders: true);
 
             bool loaded = false;
             foreach (string dllPath in searchPaths)

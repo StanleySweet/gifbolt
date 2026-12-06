@@ -380,14 +380,7 @@ namespace GifBolt.Avalonia
                 return;
             }
 
-            // Dispose existing controller if any
-            var existingController = GetAnimationController(image);
-            if (existingController != null)
-            {
-                existingController.Stop();
-                SetAnimationController(image, null);
-                System.Threading.Tasks.Task.Run(() => existingController.Dispose());
-            }
+            RetireController(image);
 
             // Null source = stop animation
             if (e.NewValue == null)
@@ -408,33 +401,7 @@ namespace GifBolt.Avalonia
                 return;
             }
 
-            // Create new animation controller
-            var repeatBehavior = GetRepeatBehavior(image) ?? "Forever";
-            var scalingFilter = GetScalingFilter(image);
-            var autoStart = GetAutoStart(image);
-            var cacheFrames = GetCacheFramesInMemory(image);
-            var controller = new GifAnimationController(
-                image,
-                resolvedPath!,
-                onLoaded: () =>
-                {
-                    // Verify controller is still current
-                    var current = GetAnimationController(image);
-                    if (current == null)
-                    {
-                        return;
-                    }
-
-                    GifBehavior.ApplyLoaded(current, repeatBehavior, scalingFilter, autoStart);
-                },
-                onError: (ex) =>
-                {
-                    System.Diagnostics.Debug.WriteLine($"[GifBolt] Error loading GIF '{sourceUri}': {ex.Message}");
-                },
-                cacheFrames: cacheFrames);
-
-            SetAnimationController(image, controller);
-            image.Unloaded += OnImageUnloaded;
+            StartController(image, sourceUri!, (onLoaded, onError) => new GifAnimationController(image, resolvedPath!, onLoaded, onError));
         }
 
         /// <summary>
@@ -481,14 +448,7 @@ namespace GifBolt.Avalonia
                 return;
             }
 
-            // Dispose existing controller if any
-            var existingController = GetAnimationController(image);
-            if (existingController != null)
-            {
-                existingController.Stop();
-                SetAnimationController(image, null);
-                System.Threading.Tasks.Task.Run(() => existingController.Dispose());
-            }
+            RetireController(image);
 
             // Null source = stop animation
             if (e.NewValue == null)
@@ -502,86 +462,63 @@ namespace GifBolt.Avalonia
                 return;
             }
 
-            // Load from stream by writing to a temporary file
-            System.Threading.Tasks.Task.Run(() =>
+            byte[] bytes;
+            try
             {
-                try
-                {
-                    // Create a temporary file for the GIF
-                    string tempFile = System.IO.Path.Combine(
-                        System.IO.Path.GetTempPath(),
-                        $"gifbolt_{System.Guid.NewGuid().ToString().Substring(0, 8)}.gif");
+                using var memory = new System.IO.MemoryStream();
+                sourceStream.Seek(0, System.IO.SeekOrigin.Begin);
+                sourceStream.CopyTo(memory);
+                bytes = memory.ToArray();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[GifBolt] Error reading GIF stream: {ex.Message}");
+                return;
+            }
 
-                    // Write stream to temp file
-                    sourceStream.Seek(0, System.IO.SeekOrigin.Begin);
-                    using (var fileStream = System.IO.File.Create(tempFile))
+            StartController(image, "stream", (onLoaded, onError) => new GifAnimationController(image, bytes, onLoaded, onError));
+        }
+
+        /// <summary>
+        /// Stops and disposes the image's current controller, if any.
+        /// </summary>
+        private static void RetireController(Image image)
+        {
+            var existing = GetAnimationController(image);
+            if (existing != null)
+            {
+                existing.Stop();
+                SetAnimationController(image, null);
+                System.Threading.Tasks.Task.Run(() => existing.Dispose());
+            }
+        }
+
+        /// <summary>
+        /// Creates a controller with the image's current settings, applies them once it has loaded, and attaches it.
+        /// </summary>
+        private static void StartController(
+            Image image,
+            string description,
+            Func<Action, Action<Exception>, GifAnimationController> create)
+        {
+            var repeatBehavior = GetRepeatBehavior(image) ?? "Forever";
+            var scalingFilter = GetScalingFilter(image);
+            var autoStart = GetAutoStart(image);
+
+            var controller = create(
+                () =>
+                {
+                    // Only apply to the controller that is still current
+                    var current = GetAnimationController(image);
+                    if (current != null)
                     {
-                        sourceStream.CopyTo(fileStream);
+                        GifBehavior.ApplyLoaded(current, repeatBehavior, scalingFilter, autoStart);
                     }
+                },
+                ex => System.Diagnostics.Debug.WriteLine($"[GifBolt] Error loading GIF '{description}': {ex.Message}"));
 
-                    // Now load from the temp file
-                    var repeatBehavior = GetRepeatBehavior(image) ?? "Forever";
-                    var scalingFilter = GetScalingFilter(image);
-                    var autoStart = GetAutoStart(image);
-                    var cacheFrames = GetCacheFramesInMemory(image);
-
-                    var controller = new GifAnimationController(
-                        image,
-                        tempFile,
-                        onLoaded: () =>
-                        {
-                            // Verify controller is still current
-                            var current = GetAnimationController(image);
-                            if (current == null)
-                            {
-                                System.IO.File.Delete(tempFile);
-                                return;
-                            }
-
-                            GifBehavior.ApplyLoaded(current, repeatBehavior, scalingFilter, autoStart);
-
-                            // Clean up temp file after a delay (allow time for reading)
-                            System.Threading.Tasks.Task.Delay(5000).ContinueWith(_ =>
-                            {
-                                try
-                                {
-                                    if (System.IO.File.Exists(tempFile))
-                                    {
-                                        System.IO.File.Delete(tempFile);
-                                    }
-                                }
-                                catch
-                                {
-                                    // Ignore cleanup errors
-                                }
-                            });
-                        },
-                        onError: (ex) =>
-                        {
-                            System.Diagnostics.Debug.WriteLine($"[GifBolt] Error loading GIF from stream: {ex.Message}");
-                            // Clean up temp file
-                            try
-                            {
-                                if (System.IO.File.Exists(tempFile))
-                                {
-                                    System.IO.File.Delete(tempFile);
-                                }
-                            }
-                            catch
-                            {
-                                // Ignore cleanup errors
-                            }
-                        },
-                        cacheFrames: cacheFrames);
-
-                    SetAnimationController(image, controller);
-                    image.Unloaded += OnImageUnloaded;
-                }
-                catch (Exception ex)
-                {
-                    System.Diagnostics.Debug.WriteLine($"[GifBolt] Error processing GIF stream: {ex.Message}");
-                }
-            });
+            SetAnimationController(image, controller);
+            image.Unloaded += OnImageUnloaded;
         }
 
         /// <summary>

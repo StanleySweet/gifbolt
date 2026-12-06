@@ -7,19 +7,10 @@
 #include <iostream>
 
 #include "GifDecoder.h"
+#include "TestTiming.h"
 
 using namespace GifBolt;
 using namespace std::chrono;
-
-/// \brief Helper to measure execution time in milliseconds
-template <typename Func>
-double MeasureMs(Func&& func)
-{
-    auto start = high_resolution_clock::now();
-    func();
-    auto end = high_resolution_clock::now();
-    return duration_cast<microseconds>(end - start).count() / 1000.0;
-}
 
 TEST_CASE("Profile sample.gif loading and conversion", "[Profiling]")
 {

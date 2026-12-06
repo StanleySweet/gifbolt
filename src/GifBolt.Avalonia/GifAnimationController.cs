@@ -10,7 +10,6 @@ using Avalonia.Controls;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 
 namespace GifBolt.Avalonia
@@ -28,7 +27,6 @@ namespace GifBolt.Avalonia
         private WriteableBitmap? _writeableBitmap;
         private DispatcherTimer? _animationTimer;
         private bool _wasPlayingBeforeHidden;
-        private byte[]? _frameBuffer;
 
         /// <summary>
         /// Gets the width of the GIF in pixels.
@@ -46,148 +44,105 @@ namespace GifBolt.Avalonia
         public int FrameCount => this.Player?.FrameCount ?? 0;
 
         /// <summary>
-        /// Initializes a new instance of the <see cref="GifAnimationController"/> class.
+        /// Initializes a new instance of the <see cref="GifAnimationController"/> class from a file.
         /// </summary>
         /// <remarks>
-        /// Asynchronously loads the GIF file and initializes the animation timer.
-        /// All UI updates are marshaled to the dispatcher thread.
+        /// Loads the GIF asynchronously; all UI updates are marshaled to the dispatcher thread.
         /// </remarks>
         /// <param name="image">The Image control to animate.</param>
         /// <param name="path">The file path to the GIF image.</param>
         /// <param name="onLoaded">Callback invoked when loading completes successfully.</param>
         /// <param name="onError">Callback invoked when loading fails.</param>
-        /// <param name="cacheFrames">Whether to cache decoded frames in memory for repeated playback.</param>
+        /// <param name="cacheFrames">Unused; kept for source compatibility.</param>
         /// <exception cref="ArgumentNullException">When image or path is null.</exception>
         public GifAnimationController(Image image, string path, Action? onLoaded = null, Action<Exception>? onError = null, bool cacheFrames = false)
-            : base()
+            : this(image, path, null, onLoaded, onError)
         {
-            if (image == null)
-            {
-                throw new ArgumentNullException(nameof(image));
-            }
+        }
 
-            if (string.IsNullOrWhiteSpace(path))
+        /// <summary>
+        /// Initializes a new instance of the <see cref="GifAnimationController"/> class from in-memory GIF data.
+        /// </summary>
+        /// <param name="image">The Image control to animate.</param>
+        /// <param name="sourceBytes">The GIF data.</param>
+        /// <param name="onLoaded">Callback invoked when loading completes successfully.</param>
+        /// <param name="onError">Callback invoked when loading fails.</param>
+        /// <exception cref="ArgumentNullException">When image or sourceBytes is null.</exception>
+        public GifAnimationController(Image image, byte[] sourceBytes, Action? onLoaded = null, Action<Exception>? onError = null)
+            : this(image, null, sourceBytes ?? throw new ArgumentNullException(nameof(sourceBytes)), onLoaded, onError)
+        {
+        }
+
+        private GifAnimationController(Image image, string? path, byte[]? bytes, Action? onLoaded, Action<Exception>? onError)
+        {
+            this._image = image ?? throw new ArgumentNullException(nameof(image));
+            if (bytes == null && string.IsNullOrWhiteSpace(path))
             {
                 throw new ArgumentNullException(nameof(path));
             }
 
-            this._image = image;
-
-            // Subscribe to visibility changes for automatic pause/resume
+            // Pause while hidden or detached, resume when shown again
             this._image.AttachedToVisualTree += this.OnImageAttachedToVisualTree;
             this._image.DetachedFromVisualTree += this.OnImageDetachedFromVisualTree;
             this._image.PropertyChanged += this.OnImagePropertyChanged;
 
-            // Load the GIF asynchronously to avoid blocking the UI thread
-            System.Threading.Tasks.Task.Run(() =>
+            System.Threading.Tasks.Task.Run(() => this.Load(path, bytes, onLoaded, onError));
+        }
+
+        private void Load(string? path, byte[]? bytes, Action? onLoaded, Action<Exception>? onError)
+        {
+            try
             {
-                try
+                var player = new GifPlayer { MinFrameDelayMs = GifPlayer.DefaultMinFrameDelayMs };
+                if (!TryLoadSource(player, path, bytes, out Exception? error))
                 {
-                    // Initialize player and set min frame delay BEFORE loading
-                    this.Player = new GifPlayer();
-                    this.Player.MinFrameDelayMs = GifPlayer.DefaultMinFrameDelayMs;
-
-                    if (!this.Player.Load(path))
-                    {
-                        var error = new InvalidOperationException($"Failed to load GIF from path: {path}. File may not exist or be corrupt.");
-                        this.Player.Dispose();
-                        this.Player = null;
-                        Dispatcher.UIThread.Post(() => onError?.Invoke(error));
-                        return;
-                    }
-
-                    WriteableBitmap wb;
-                    byte[]? initialPixels = null;
-
-                    // Check if scaling is disabled (None filter) or enabled
-                    if (this.CurrentScalingFilter == ScalingFilter.None)
-                    {
-                        // Use native GIF resolution without scaling
-                        wb = new WriteableBitmap(
-                            new PixelSize(this.Player.Width, this.Player.Height),
-                            new Vector(96, 96),
-                            PixelFormat.Bgra8888,
-                            AlphaFormat.Premul);
-
-                        if (this.Player.TryGetFramePixelsBgra32PremultipliedBuffer(0, out var pixelBuffer) &&
-                            pixelBuffer.IsValid && pixelBuffer.SizeInBytes > 0)
-                        {
-                            initialPixels = pixelBuffer.ToArray();
-                            pixelBuffer.Dispose();
-                        }
-                    }
-                    else
-                    {
-                        // Scale to display size with selected filter
-                        int displayWidth = Math.Max(1, (int)this._image.Bounds.Width);
-                        int displayHeight = Math.Max(1, (int)this._image.Bounds.Height);
-
-                        if (displayWidth < 10 || displayHeight < 10)
-                        {
-                            displayWidth = this.Player.Width;
-                            displayHeight = this.Player.Height;
-                        }
-
-                        // Get scaled frame 0 pixels on background thread
-                        if (this.Player.TryGetFramePixelsBgra32PremultipliedScaledBuffer(
-                            0,
-                            displayWidth,
-                            displayHeight,
-                            out var scaledPixelBuffer,
-                            out int outWidth,
-                            out int outHeight,
-                            filter: this.CurrentScalingFilter) &&
-                            scaledPixelBuffer.IsValid && scaledPixelBuffer.SizeInBytes > 0)
-                        {
-                            wb = new WriteableBitmap(
-                                new PixelSize(outWidth, outHeight),
-                                new Vector(96, 96),
-                                PixelFormat.Bgra8888,
-                                AlphaFormat.Premul);
-
-                            initialPixels = scaledPixelBuffer.ToArray();
-                            scaledPixelBuffer.Dispose();
-                        }
-                        else
-                        {
-                            // Fallback: failed to get scaled pixels
-                            var error = new InvalidOperationException("Failed to decode initial frame.");
-                            Dispatcher.UIThread.Post(() => onError?.Invoke(error));
-                            return;
-                        }
-                    }
-
-                    // Copy pixels to bitmap on background thread
-                    if (initialPixels != null)
-                    {
-                        using (var buffer = wb.Lock())
-                        {
-                            Marshal.Copy(initialPixels, 0, buffer.Address, initialPixels.Length);
-                        }
-
-                        Dispatcher.UIThread.Post(() =>
-                        {
-                            this._writeableBitmap = wb;
-                            this._image.Source = this._writeableBitmap;
-                            this._image.InvalidateVisual();
-
-                            this._animationTimer = new DispatcherTimer
-                            {
-                                Interval = TimeSpan.FromMilliseconds(GifPlayer.MinRenderIntervalMs),
-                            };
-                            this._animationTimer.Tick += this.OnRenderTick;
-
-                            this.CreateContext();
-
-                            onLoaded?.Invoke();
-                        });
-                    }
+                    Dispatcher.UIThread.Post(() => onError?.Invoke(error!));
+                    return;
                 }
-                catch (Exception ex)
+
+                this.Player = player;
+
+                // Decode frame 0 off the UI thread
+                byte[]? pixels = this.GetFramePixels(
+                    0, (int)this._image.Bounds.Width, (int)this._image.Bounds.Height, out int width, out int height);
+                if (pixels == null)
                 {
-                    Dispatcher.UIThread.Post(() => onError?.Invoke(ex));
+                    Dispatcher.UIThread.Post(() => onError?.Invoke(new InvalidOperationException("Failed to decode initial frame.")));
+                    return;
                 }
-            });
+
+                WriteableBitmap bitmap = NewBitmap(width, height);
+                Blit(bitmap, pixels);
+
+                Dispatcher.UIThread.Post(() =>
+                {
+                    this._writeableBitmap = bitmap;
+                    this._image.Source = bitmap;
+                    this._image.InvalidateVisual();
+                    this._animationTimer = new DispatcherTimer
+                    {
+                        Interval = TimeSpan.FromMilliseconds(GifPlayer.MinRenderIntervalMs),
+                    };
+                    this._animationTimer.Tick += this.OnRenderTick;
+
+                    // The context must exist, with the pending repeat behavior applied, before onLoaded plays
+                    this.CreateContext();
+                    onLoaded?.Invoke();
+                });
+            }
+            catch (Exception ex)
+            {
+                Dispatcher.UIThread.Post(() => onError?.Invoke(ex));
+            }
+        }
+
+        private static WriteableBitmap NewBitmap(int width, int height)
+            => new WriteableBitmap(new PixelSize(width, height), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
+
+        private static void Blit(WriteableBitmap bitmap, byte[] pixels)
+        {
+            using var buffer = bitmap.Lock();
+            Marshal.Copy(pixels, 0, buffer.Address, pixels.Length);
         }
 
         /// <summary>
@@ -201,10 +156,10 @@ namespace GifBolt.Avalonia
         {
             if (this.CurrentScalingFilter == filter)
             {
-                return; // No change
+                return;
             }
 
-            // Pause during filter change to avoid race conditions with the animation timer
+            // Pause during filter change to avoid racing the animation timer
             bool wasPlaying = this.IsPlaying;
             if (wasPlaying)
             {
@@ -213,42 +168,22 @@ namespace GifBolt.Avalonia
 
             this.CurrentScalingFilter = filter;
 
-            // If we have a valid player and bitmap, reinitialize for the new filter
-            if (this.Player != null && this._writeableBitmap != null && this._image != null)
+            if (this.Player != null && this._writeableBitmap != null)
             {
                 try
                 {
-                    int nativeWidth = this.Player.Width;
-                    int nativeHeight = this.Player.Height;
+                    int displayWidth = (int)this._image.Bounds.Width;
+                    int displayHeight = (int)this._image.Bounds.Height;
+                    bool native = filter == ScalingFilter.None || displayWidth < 10 || displayHeight < 10;
+                    int targetWidth = native ? this.Player.Width : displayWidth;
+                    int targetHeight = native ? this.Player.Height : displayHeight;
 
-                    // Get the current display size
-                    int displayWidth = Math.Max(1, (int)this._image.Bounds.Width);
-                    int displayHeight = Math.Max(1, (int)this._image.Bounds.Height);
-
-                    if (displayWidth < 10 || displayHeight < 10)
+                    if (this._writeableBitmap.PixelSize.Width != targetWidth || this._writeableBitmap.PixelSize.Height != targetHeight)
                     {
-                        displayWidth = nativeWidth;
-                        displayHeight = nativeHeight;
-                    }
-
-                    // Determine target bitmap dimensions based on filter
-                    int targetWidth = filter == ScalingFilter.None ? nativeWidth : displayWidth;
-                    int targetHeight = filter == ScalingFilter.None ? nativeHeight : displayHeight;
-
-                    // Recreate bitmap if dimensions changed
-                    if (this._writeableBitmap.PixelSize.Width != targetWidth ||
-                        this._writeableBitmap.PixelSize.Height != targetHeight)
-                    {
-                        this._writeableBitmap = new WriteableBitmap(
-                            new PixelSize(targetWidth, targetHeight),
-                            new Vector(96, 96),
-                            PixelFormat.Bgra8888,
-                            AlphaFormat.Premul);
-
+                        this._writeableBitmap = NewBitmap(targetWidth, targetHeight);
                         this._image.Source = this._writeableBitmap;
                     }
 
-                    // Re-render the current frame with the new filter
                     this.RenderFrame(this.Player.CurrentFrame);
                 }
                 catch
@@ -257,7 +192,6 @@ namespace GifBolt.Avalonia
                 }
             }
 
-            // Resume playback if it was playing
             if (wasPlaying)
             {
                 this.Play();
@@ -267,9 +201,6 @@ namespace GifBolt.Avalonia
         /// <summary>
         /// Starts playback of the animation.
         /// </summary>
-        /// <remarks>
-        /// Starts the animation timer and begins rendering frames based on the GIF metadata delays.
-        /// </remarks>
         public override void Play()
         {
             if (this.Player == null || this.AnimationContext == System.IntPtr.Zero)
@@ -284,11 +215,7 @@ namespace GifBolt.Avalonia
                 this.RenderFrame(this.Player.CurrentFrame);
             }
 
-            if (this._animationTimer != null)
-            {
-                this._animationTimer.Interval = TimeSpan.FromMilliseconds(GifPlayer.MinRenderIntervalMs);
-                this._animationTimer.Start();
-            }
+            this._animationTimer?.Start();
         }
 
         /// <summary>
@@ -309,95 +236,7 @@ namespace GifBolt.Avalonia
             this._animationTimer?.Stop();
         }
 
-        /// <summary>
-        /// Renders a specific frame to the WriteableBitmap.
-        /// </summary>
-        /// <remarks>
-        /// Thread-safe method that locks the bitmap, copies pixel data, and invalidates
-        /// the visual to trigger a redraw.
-        /// </remarks>
-        /// <param name="frameIndex">The index of the frame to render.</param>
         private void RenderFrame(int frameIndex)
-        {
-            if (this.Player == null || this._writeableBitmap == null)
-            {
-                return;
-            }
-
-            try
-            {
-                byte[] bgraPixels;
-                bool success;
-
-                // Check if scaling is disabled or enabled
-                if (this.CurrentScalingFilter == ScalingFilter.None)
-                {
-                    // Use native resolution without scaling
-                    if (this.Player.TryGetFramePixelsBgra32PremultipliedBuffer(frameIndex, out var pixelBuffer) &&
-                        pixelBuffer.IsValid && pixelBuffer.SizeInBytes > 0)
-                    {
-                        bgraPixels = pixelBuffer.ToArray();
-                        pixelBuffer.Dispose();
-                        success = true;
-                    }
-                    else
-                    {
-                        bgraPixels = Array.Empty<byte>();
-                        success = false;
-                    }
-                }
-                else
-                {
-                    // Scale to display size with selected filter
-                    int displayWidth = this._writeableBitmap.PixelSize.Width;
-                    int displayHeight = this._writeableBitmap.PixelSize.Height;
-
-                    if (this.Player.TryGetFramePixelsBgra32PremultipliedScaledBuffer(
-                        frameIndex,
-                        displayWidth,
-                        displayHeight,
-                        out var scaledPixelBuffer,
-                        out int outWidth,
-                        out int outHeight,
-                        filter: this.CurrentScalingFilter) &&
-                        scaledPixelBuffer.IsValid && scaledPixelBuffer.SizeInBytes > 0)
-                    {
-                        bgraPixels = scaledPixelBuffer.ToArray();
-                        scaledPixelBuffer.Dispose();
-                        success = true;
-                    }
-                    else
-                    {
-                        bgraPixels = Array.Empty<byte>();
-                        success = false;
-                    }
-                }
-
-                if (success)
-                {
-                    if (bgraPixels.Length == 0)
-                    {
-                        return;
-                    }
-
-                    using (var buffer = this._writeableBitmap.Lock())
-                    {
-                        Marshal.Copy(bgraPixels, 0, buffer.Address, bgraPixels.Length);
-                    }
-
-                    this._image.InvalidateVisual();
-                }
-            }
-            catch
-            {
-                // Suppress render errors to avoid interrupting animation loop
-            }
-        }
-
-        /// <summary>
-        /// Handles the animation timer tick event: advances the native context and renders a due frame.
-        /// </summary>
-        private void OnRenderTick(object? sender, EventArgs e)
         {
             if (this._writeableBitmap == null)
             {
@@ -406,16 +245,12 @@ namespace GifBolt.Avalonia
 
             try
             {
-                if (this.AdvanceTick(out int frame, out int delayMs) != TickResult.Frame)
+                byte[]? pixels = this.GetFramePixels(
+                    frameIndex, this._writeableBitmap.PixelSize.Width, this._writeableBitmap.PixelSize.Height, out _, out _);
+                if (pixels != null)
                 {
-                    return;
-                }
-
-                this.RenderFrame(frame);
-                string? fps = this.FrameShown(frame, delayMs);
-                if (fps != null)
-                {
-                    AnimationBehavior.SetFpsText(this._image, fps);
+                    Blit(this._writeableBitmap, pixels);
+                    this._image.InvalidateVisual();
                 }
             }
             catch
@@ -424,37 +259,38 @@ namespace GifBolt.Avalonia
             }
         }
 
-        /// <summary>
-        /// Handles the Image control being attached to the visual tree.
-        /// Resumes animation if it was playing before detachment.
-        /// </summary>
-        /// <param name="sender">The Image control.</param>
-        /// <param name="e">Event arguments.</param>
-        private void OnImageAttachedToVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
+        private void OnRenderTick(object? sender, EventArgs e)
         {
-            // Check if we should resume playback
-            if (this._wasPlayingBeforeHidden && !this.IsPlaying)
+            if (this._writeableBitmap == null)
             {
-                this._wasPlayingBeforeHidden = false;
-                this.Play();
                 return;
             }
 
-            // Also check visibility in case it wasn't already triggered
-            if (this._image.IsVisible && this._wasPlayingBeforeHidden && !this.IsPlaying)
+            this.RunTick(this.RenderFrame, fps => AnimationBehavior.SetFpsText(this._image, fps));
+        }
+
+        private void OnImageAttachedToVisualTree(object? sender, VisualTreeAttachmentEventArgs e) => this.ResumeIfHidden();
+
+        private void OnImageDetachedFromVisualTree(object? sender, VisualTreeAttachmentEventArgs e) => this.PauseIfPlaying();
+
+        private void OnImagePropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+        {
+            if (e.Property.Name != nameof(this._image.IsVisible))
             {
-                this._wasPlayingBeforeHidden = false;
-                this.Play();
+                return;
+            }
+
+            if (this._image.IsVisible)
+            {
+                this.ResumeIfHidden();
+            }
+            else
+            {
+                this.PauseIfPlaying();
             }
         }
 
-        /// <summary>
-        /// Handles the Image control being detached from the visual tree.
-        /// Pauses animation to save resources when not visible.
-        /// </summary>
-        /// <param name="sender">The Image control.</param>
-        /// <param name="e">Event arguments.</param>
-        private void OnImageDetachedFromVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
+        private void PauseIfPlaying()
         {
             if (this.IsPlaying)
             {
@@ -463,30 +299,10 @@ namespace GifBolt.Avalonia
             }
         }
 
-        /// <summary>
-        /// Handles property changes on the Image control to monitor IsVisible.
-        /// Pauses/resumes animation based on visibility to save resources.
-        /// </summary>
-        /// <param name="sender">The Image control.</param>
-        /// <param name="e">Property changed event arguments.</param>
-        private void OnImagePropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+        private void ResumeIfHidden()
         {
-            if (e.Property.Name != nameof(this._image.IsVisible))
+            if (this._wasPlayingBeforeHidden && !this.IsPlaying)
             {
-                return;
-            }
-
-            bool isVisible = this._image.IsVisible;
-
-            if (!isVisible && this.IsPlaying)
-            {
-                // Image became hidden while playing - pause and remember state
-                this._wasPlayingBeforeHidden = true;
-                this.Pause();
-            }
-            else if (isVisible && this._wasPlayingBeforeHidden)
-            {
-                // Image became visible again and was playing before - resume
                 this._wasPlayingBeforeHidden = false;
                 this.Play();
             }
@@ -495,12 +311,8 @@ namespace GifBolt.Avalonia
         /// <summary>
         /// Releases all resources held by the animation controller.
         /// </summary>
-        /// <remarks>
-        /// Stops the animation timer and disposes the underlying player.
-        /// </remarks>
         public override void Dispose()
         {
-            // Unsubscribe from visibility events
             this._image.AttachedToVisualTree -= this.OnImageAttachedToVisualTree;
             this._image.DetachedFromVisualTree -= this.OnImageDetachedFromVisualTree;
             this._image.PropertyChanged -= this.OnImagePropertyChanged;
