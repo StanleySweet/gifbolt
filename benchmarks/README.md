@@ -136,8 +136,7 @@ large x4 runs are lower after than their baseline median, and the large x4 mean 
 the size shown. Sample CPU did not change beyond noise. Which of the changes (the thread per frame,
 the copies, the changed region) accounts for the CPU drop was not separated on Windows; WPF render
 cost of the dirty rectangle was not measured. Frame rate is unchanged in every row, UI busy and lateness
-are within noise of before. Not done: pooling the decode-ahead buffers, which might remove part of
-the remaining 12 MB private gap at 4 large images.
+are within noise of before. Pooling the decode-ahead buffers was tried and reverted (see the last section).
 
 ## UI-thread load and decode-ahead
 
@@ -208,3 +207,74 @@ Frames/s, CPU and UI busy did not move beyond noise. The WPF saving is smaller t
 numbers suggest because the bitmap, the WPF image and the .NET heap are in the same process and a
 shared CI runner is noisy (one run each, several MB of run-to-run spread): treat these as
 indicative. The remaining gap to XamlAnimatedGif at 32 images was not re-measured in this change.
+
+## Pooled decode-ahead buffers: tried, no gain, reverted (issue #23)
+
+The region buffers of the decode-ahead (and of the synchronous path) were pooled: a few native buffers
+reused across frames and loops, 2 to 3 created per player and none after the first loop (checked with a
+spec and a native harness that hands buffers between two threads: pixels identical, ThreadSanitizer and
+AddressSanitizer + UBSan clean; the managed test host could not be started under ThreadSanitizer,
+"interceptors not installed", so the C# pool lock itself was not run under it). Commit 0a68cc0.
+
+GifBolt, large, 4 images, median (min-max) of 3 launches of 6 s per CI run, windows-latest:
+
+| | run | CPU | peak WS MB | private MB |
+|---|---|---|---|---|
+| before the pool | 47681035081 | 11.7 (8.0-26.9) % | 97.3 | 80 (79-81) |
+| with the pool | 47680314021 | 16.6 (15.6-19.5) % | 102.5 | 84 (84-85) |
+| with the pool | 47681038228 | 16.0 (10.1-16.5) % | 101.6 | 85 (84-85) |
+| with the pool | 47681064975 | 25.4 (22.8-30.2) % | 101.7 | 85 (85-86) |
+| after the revert | 47682067933, 47682097659, 47682108855 | 15.9, 18.6, 19.6 % | 98.0, 97.8, 97.5 | 80, 79, 79 |
+
+Private memory went up by about 5 MB, not down, and CPU did not improve beyond the 2 to 4 times noise.
+Reason: a pool keeps its buffers at the largest region size, while without it a freed 1 MB block goes
+back to the OS, so what is live at any time (the frame shown and the frame being decoded) is the same
+but the pool never gives it back. The remaining gap to XamlAnimatedGif at 4 large images
+(80 vs 67 MB private) is not the allocation churn of the buffers. Reverted.
+
+## D3DImage mode (issue #24)
+
+`GifRenderMode.D3DImage` is now a benchmark row (`GifBolt-D3D`, sample x8 and large x4, same 3 launches
+of 6 s). The windows-latest runner has no GPU but a D3D9Ex device and texture can be created on it (the
+benchmark probes this first and prints a `skipped` row otherwise), so the rows are real. Which adapter
+it is (software or Basic Render Driver) was not logged. Median (min-max) per CI run; bitmap and XamlAnimatedGif
+rows are from the same runs.
+
+Before (D3D rows of run 47681064975; the native code decoded each frame on the UI thread and created four
+surfaces per frame index and kept them):
+
+| gif x images | mode | frames/s | CPU | UI busy | UI late p95 / max ms | peak WS MB | private MB |
+|---|---|---|---|---|---|---|---|
+| sample x8 | D3D before | 59.1 | 15.5 (12.4-18.3) % | 23.5 (20.7-26.5) % | 33 / 165 | 247 | 164 |
+| large x4 | D3D before | 59.2 | 31.6 (31.5-40.2) % | 65.6 (64.8-68.2) % | 103 / 605 | 822 | 298 |
+
+After (runs 47682067933, 47682097659, 47682108855), three runs side by side, and the other libraries
+in the same runs:
+
+| gif x images | mode | frames/s | CPU % | UI busy % | UI late max ms | peak WS MB | private MB |
+|---|---|---|---|---|---|---|---|
+| sample x8 | D3D after | 61.1, 61.9, 60.8 | 12.5, 14.6, 13.7 | 6.3, 4.0, 7.8 | 52, 51, 45 | 161, 164, 161 | 118, 119, 118 |
+| sample x8 | GifBolt bitmap | 62.4, 62.3, 62.1 | 4.9, 9.6, 10.1 | 0.8, 1.1, 1.1 | 27, 27, 29 | 71, 71, 71 | 53, 53, 54 |
+| sample x8 | XamlAnimatedGif | 62.0, 62.3, 62.3 | 32.0, 38.6, 40.7 | 4.6, 5.8, 6.0 | 28, 27, 52 | 74, 75, 75 | 54, 55, 56 |
+| large x4 | D3D after | 67.9, 71.1, 70.4 | 23.9, 24.3, 27.9 | 43.9, 23.4, 29.3 | 88, 76, 96 | 529, 592, 525 | 134, 186, 121 |
+| large x4 | GifBolt bitmap | 80.4, 80.1, 81.3 | 15.9, 18.6, 19.6 | 1.9, 2.4, 2.5 | 27, 29, 29 | 98, 98, 98 | 80, 79, 79 |
+| large x4 | XamlAnimatedGif | 82.4, 82.5, 83.0 | 24.3, 37.4, 36.5 | 6.7, 8.1, 8.6 | 37, 27, 45 | 96, 96, 96 | 67, 67, 67 |
+
+The data showed UI-thread cost (UI busy 24 to 66 %, UI lateness up to 0.6 s, frames dropped), so the
+decode was moved. D3D mode now takes frames from the decode-ahead worker like bitmap mode and keeps
+one streaming texture per decoder (new `gb_decoder_upload_gpu_pixels`) instead of one texture set per
+frame index. Effect in the D3D rows: UI busy 66 to 23-44 % (large x4) and 23.5 to 4-8 % (sample x8),
+worst UI lateness 605 to 76-96 ms and 165 to 45-52 ms, frames/s 59 to 68-71 (large x4), peak working set
+822 to 525-592 MB, private 298 to 121-186 MB. CPU fell less (large x4: 31.6 to 24-28 %), within the
+noise of the runner.
+
+What is still worse than bitmap mode, and why: D3D mode stays 5 to 20 times higher in UI busy, about 1.4
+times lower in frames/s on large x4 (68-71 against 80, which is set by the GIF delays) and about 5 times
+higher in peak working set. What cannot move off the UI thread: the upload into the texture (lock and copy
+into the system-memory surface, `UpdateSurface`, and the busy wait on a GPU event query that makes the
+upload complete before the surfaces swap) because the texture belongs to the D3D9Ex device, and
+`D3DImage.Lock` / `SetBackBuffer` / `AddDirtyRect`, which are UI-thread only. The device is created
+with `D3DCREATE_MULTITHREADED`, so the lock-and-copy and `UpdateSurface` could run on the worker; that
+was not tried, and the event-query wait would have to stay before the swap. Not verified: a real GPU
+(this runner has none, so on one the upload cost, and with it UI busy, is probably smaller), and the
+image on screen (only the Windows specs, which passed, and the benchmark's frame counter).
