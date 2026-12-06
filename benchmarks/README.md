@@ -278,3 +278,39 @@ with `D3DCREATE_MULTITHREADED`, so the lock-and-copy and `UpdateSurface` could r
 was not tried, and the event-query wait would have to stay before the swap. Not verified: a real GPU
 (this runner has none, so on one the upload cost, and with it UI busy, is probably smaller), and the
 image on screen (only the Windows specs, which passed, and the benchmark's frame counter).
+
+## Rendering at the displayed size (issue #27)
+
+A GIF shown smaller than its own size (`large.gif`, 500x500, in a 100x100 `Image`) used to get a 500x500
+`WriteableBitmap`, a full-size decode and a 1 MB `WritePixels` per frame. Now, with no `ScalingFilter` set and
+`Stretch` not `None`, frames are decoded at `min(GIF size, layout size in device pixels)` (a size above 90 % of
+the GIF stays native), the bitmap keeps the GIF's layout size through its dpi, the size is re-read 150 ms after
+the last layout change and the bitmap is rebuilt only when it changes by more than 25 %.
+`AnimationBehavior.DownscaleToDisplay="False"` turns it off (the `GifBolt-native` rows below).
+
+The scaling is an exact area average on premultiplied alpha in the native library (`ScalingFilter.Area`): the
+covered source rows are summed per target row, the columns are reduced with weights computed once per call, no
+allocation per frame, no thread per frame. The changed-region path still works: the changed source rectangle is
+rounded outwards to scaled pixels, and specs check that patching only those regions equals a full scaled redraw
+for every disposal method. At native size the pixels are unchanged. Local native time, `large.gif`, per frame:
+0.24 ms unscaled copy, 0.26 ms scaled to 100x100 (first version of the loop: 0.57 ms).
+
+CI, windows-latest, `large.gif`, 8 images of 100x100 layout units, median (min-max) of 3 runs of 6 s, two CI runs
+(47694096461 and 47694096687, same commit):
+
+| library | CPU | UI busy | private MB | peak WS MB |
+|---|---|---|---|---|
+| GifBolt, shrink to displayed size (new default) | 20.8 (19.6-28.7) / 14.3 (12.8-15.0) % | 1.8 / 2.2 % | 97 / 98 | 117.5 / 118.2 |
+| GifBolt, `DownscaleToDisplay` off (before) | 24.0 (23.9-31.1) / 25.5 (21.5-26.4) % | 3.0 / 3.4 % | 103 / 103 | 122.0 / 122.9 |
+| XamlAnimatedGif | 45.4 (44.8-53.6) / 42.5 (40.4-46.2) % | 12.8 / 11.0 % | 94 / 92 | 107.6 / 103.8 |
+
+Frame rate is the same in every row (about 160 frames/s, set by the GIF delays). CPU is lower with shrinking
+in both runs (about 14 to 21 % against 24 to 26 %), UI busy about 40 % lower, private memory about 5 MB lower.
+The memory gain is small because the native decoder keeps full-size canvas and frame cache whatever the display size;
+only the bitmap and the buffer handed to WPF shrink. Versus XamlAnimatedGif the CPU is about a third and the UI busy
+time about a sixth, memory is still 5 to 6 MB higher. A shared runner is noisy (ranges above): the CPU gain is
+inside the range of the first run, so read it as a direction.
+
+First version of the loop (run 47693178257, per-pixel overlap arithmetic): 60.4 (59.9-62.2) % CPU against 26.1 % for
+the native-size row in the same run, so it cost more than it saved. It was rewritten (rows summed first, weights
+computed once per call) before the numbers above.
