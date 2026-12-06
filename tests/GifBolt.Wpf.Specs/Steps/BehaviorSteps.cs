@@ -24,6 +24,7 @@ namespace GifBolt.Wpf.Specs
         private Image? _image;
         private AnimationErrorKind? _errorKind;
         private int _frameChanges;
+        private string? _lastError;
 
         [AfterScenario]
         public void Cleanup()
@@ -61,6 +62,7 @@ namespace GifBolt.Wpf.Specs
                 AnimationBehavior.AddErrorHandler(this._image, (d, e) =>
                 {
                     this._errorKind = e.Kind;
+                    this._lastError = e.Exception?.ToString();
                     this._events.Enqueue("Error");
                 });
                 this._window.Show();
@@ -177,6 +179,14 @@ namespace GifBolt.Wpf.Specs
         public void Static() => Assert.NotNull(Ui.Invoke(() => this._image!.Source));
 
         private bool WaitForEvent(string name)
-            => Ui.WaitFor(() => Array.IndexOf(this._events.ToArray(), name) >= 0);
+        {
+            bool ok = Ui.WaitFor(() => Array.IndexOf(this._events.ToArray(), name) >= 0);
+            if (!ok)
+            {
+                Console.WriteLine($"[diag] waiting for {name}; events=[{string.Join(",", this._events)}] error={this._lastError}");
+            }
+
+            return ok;
+        }
     }
 }
