@@ -63,6 +63,77 @@ small GIF and about 3 to 9 times less UI-thread time, but on the 500 px GIF with
 more total CPU (26.8 % vs 21.0 %) and more memory (112 vs 96 MB peak, 93 vs 69 MB private) than
 XamlAnimatedGif. Its max UI lateness is lower in every row. One run on a shared runner: treat the ratios as indicative.
 
+## Large GIF: fewer copies, no threads per frame (issue #22)
+
+Goal: close the gap to XamlAnimatedGif on `large.gif` (500x500, 24 frames). Measured first on
+macOS (arm64, -O2) with a small harness around the native library, per frame, `large.gif`:
+
+| step (native, old code) | ms per frame |
+|---|---|
+| LZW decode | 0 (giflib decodes every frame once at load: 34 ms for all 24 frames, shared by all images of the file) |
+| compose onto the canvas, including the temporary frame and the copy into the frame cache | 0.297 |
+| canvas to BGRA premultiplied (spawned one thread per core for each frame above 100 000 pixels) | 0.158 |
+| `PixelBuffer` allocation (zero filled) | 0.009 |
+| copy into the `PixelBuffer` | 0.020 |
+| native total | 0.484 |
+| `WritePixels`-like 1 MB memcpy (reference) | 0.018 |
+
+Only about 20 % of the pixels of `large.gif` differ between two frames, but they are spread over the
+whole frame rectangle (on average 73 % of the canvas). `sample.gif` frames cover the whole canvas.
+
+Memory per decoder, `large.gif`, 1 MB per full frame at 4 bytes per pixel: canvas 1 MB (kept), frame
+cache 2 x 1 MB, BGRA conversion buffer 1 MB, plus on the C# side one decoded-ahead buffer, the buffer
+being copied and the `WriteableBitmap`. Measured through the C API with sequential playback: +4.0 MB
+per decoder at 32 decoders before, +0.06 MB after.
+
+Changes (all pixel-identical; checked against the old library on all test GIFs, every disposal
+method, random access order, and by native and C# specs):
+
+- Rasters are painted straight onto the canvas (no temporary 32-bit frame).
+- The WPF path (`gb_decoder_get_frame_pixels_bgra32_premultiplied_buffer` and the new
+  `gb_decoder_get_frame_region_bgra32_premultiplied_buffer`) converts the canvas straight into the
+  buffer that is handed to C#: no frame cache copy, no conversion buffer, no second copy.
+  The cache stays empty on this path (the pointer based API still uses it).
+- The conversion runs on one thread. The delay of a frame is read from the GIF without composing it.
+- `WriteableBitmap` gets only the rectangle that changed (the new frame rectangle, plus the previous
+  one after "restore to background"); the bitmap must show the previous frame, otherwise the whole
+  frame is written. Decode-ahead hands out a partial frame only to a bitmap that shows the frame before it.
+
+Local native timing, same harness (ms per frame, compose and convert included):
+
+| gif | before | after, whole frame | after, changed region |
+|---|---|---|---|
+| large | 0.484 | 0.320 | 0.243 |
+| sample | 0.230 | 0.094 | (whole frame) |
+
+CI, windows-latest, GifBolt rows, three runs each. Before: 47673224570 and two reruns of commit
+315438e; after: 47675904129 and two reruns of 284c193 (`gh workflow run ci.yml`). Values per run,
+separated by `/`:
+
+| gif | images | CPU before | CPU after | peak WS before | peak WS after | private MB before | private MB after |
+|---|---|---|---|---|---|---|---|
+| large | 1 | 8.3 / 13.5 / 13.8 % | 5.3 / 4.7 / 6.9 % | 70.9 / 70.3 / 70.6 | 67.3 / 67.6 / 67.7 | 52 / 52 / 53 | 50 / 50 / 49 |
+| large | 4 | 26.8 / 45.3 / 10.5 % | 21.5 / 14.0 / 17.4 % | 111.9 / 113.3 / 112.8 | 98.8 / 98.8 / 101.0 | 93 / 93 / 94 | 81 / 81 / 82 |
+| sample | 8 | 7.0 / 12.6 / 3.6 % | 6.7 / 7.4 / 7.8 % | 77.1 / 77.2 / 77.1 | 71.7 / 72.1 / 72.2 | 60 / 58 / 59 | 52 / 54 / 54 |
+| sample | 32 | 29.8 / 39.3 / 21.6 % | 32.0 / 26.9 / 32.4 % | 128.8 / 128.6 / 129.7 | 108.0 / 108.1 / 108.9 | 110 / 112 / 110 | 89 / 90 / 92 |
+
+XamlAnimatedGif in the same six runs, large, 4 images: CPU 21.0, 35.9, 16.3, 35.5, 24.8, 31.3 %
+(peak WS 94.8 to 96.0 MB, private 68 to 70 MB); sample, 32 images: peak WS 112.7 to 120.9 MB.
+
+What this shows: peak working set and private bytes dropped by the same amount in every run
+(large, 4 images: about 13 MB peak and 12 MB private; sample, 32 images: about 20 MB), so the
+memory gain is real; GifBolt is now below XamlAnimatedGif at 32 sample images (108 vs 113 to 121 MB)
+and still above it at 4 large images (99 to 101 vs 95 to 96 MB peak, 81 to 82 vs 69 to 70 MB private).
+CPU on the shared runner moves by a factor of 2 to 4 between identical runs (GifBolt large x4 before:
+10.5 to 45.3 %), so only the direction can be read from it: all three large x1 runs and all three
+large x4 runs are lower after than their baseline median, and the large x4 mean fell from 27 % to
+18 % against 27 % for XamlAnimatedGif over the same six runs; this is not a measured difference of
+the size shown. Sample CPU did not change beyond noise. Which of the changes (the thread per frame,
+the copies, the changed region) accounts for the CPU drop was not separated on Windows; WPF render
+cost of the dirty rectangle was not measured. Frame rate is unchanged in every row, UI busy and lateness
+are within noise of before. Not done: pooling the decode-ahead buffers, which might remove part of
+the remaining 12 MB private gap at 4 large images.
+
 ## UI-thread load and decode-ahead
 
 Two columns measure how much the UI thread has to do: `UI busy` is the share of wall time spent
