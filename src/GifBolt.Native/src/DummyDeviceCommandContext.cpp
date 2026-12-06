@@ -3,6 +3,7 @@
 
 #include "DummyDeviceCommandContext.h"
 
+#include <cstring>
 #include <vector>
 
 #include "ITexture.h"

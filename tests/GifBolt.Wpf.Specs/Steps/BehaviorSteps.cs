@@ -161,6 +161,7 @@ namespace GifBolt.Wpf.Specs
         [When("the current frame changes")]
         public void FrameChanges()
         {
+            Assert.True(Ui.WaitFor(() => AnimationBehavior.GetAnimator(this._image!) != null), "no animator");
             Ui.Invoke(() =>
             {
                 var animator = AnimationBehavior.GetAnimator(this._image!)!;
