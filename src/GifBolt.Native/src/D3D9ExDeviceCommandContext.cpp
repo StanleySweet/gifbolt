@@ -3,6 +3,7 @@
 
 #include "D3D9ExDeviceCommandContext.h"
 #include "D3D9ExTexture.h"
+#include "D3D9ExSync.h"
 #include "PixelConversion.h"
 
 #ifdef _WIN32
@@ -29,6 +30,7 @@ struct D3D9ExDeviceCommandContext::Impl
 {
     ComPtr<IDirect3D9Ex> d3d9ex;
     ComPtr<IDirect3DDevice9Ex> device;
+    ComPtr<IDirect3DQuery9> flushQuery;  // Created on first Flush, then reused
 
     Impl()
     {
@@ -188,10 +190,21 @@ void D3D9ExDeviceCommandContext::EndFrame()
 
 void D3D9ExDeviceCommandContext::Flush()
 {
-    if (_impl && _impl->device)
+    if (!_impl || !_impl->device)
     {
-        // Force GPU to process all pending commands
-        _impl->device->GetRenderTargetData(nullptr, nullptr);
+        return;
+    }
+    // Real GPU sync: an event query issued now is signaled once everything before it has run.
+    // Bounded (100 ms): a stalled or lost device must not hang the caller.
+    if (!_impl->flushQuery &&
+        (FAILED(_impl->device->CreateQuery(D3DQUERYTYPE_EVENT, &_impl->flushQuery)) || !_impl->flushQuery))
+    {
+        return;
+    }
+    _impl->flushQuery->Issue(D3DISSUE_END);
+    if (WaitForEventQuery(_impl->flushQuery.Get(), 100) != WaitResult::Done)
+    {
+        OutputDebugStringA("[D3D9Ex] Flush: GPU did not confirm in time or the device failed\n");
     }
 }
 
