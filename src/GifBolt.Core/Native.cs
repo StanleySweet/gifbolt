@@ -400,6 +400,30 @@ namespace GifBolt.Internal
         internal static extern int gb_decoder_load_from_memory(DecoderHandle decoder, IntPtr buffer, int length);
 
         /// <summary>
+        /// Waits until the GIF is parsed and returns a reference to it (release with <see cref="gb_source_release"/>).
+        /// </summary>
+        /// <param name="decoder">The decoder.</param>
+        /// <returns>The shared source, or zero when nothing loaded.</returns>
+        [DllImport(LibraryName, EntryPoint = "gb_decoder_share_source", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern IntPtr gb_decoder_share_source(DecoderHandle decoder);
+
+        /// <summary>
+        /// Makes a decoder use a shared source instead of loading the GIF again.
+        /// </summary>
+        /// <param name="decoder">The decoder.</param>
+        /// <param name="source">A source from <see cref="gb_decoder_share_source"/>.</param>
+        /// <returns>1 on success.</returns>
+        [DllImport(LibraryName, EntryPoint = "gb_decoder_attach_source", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int gb_decoder_attach_source(DecoderHandle decoder, IntPtr source);
+
+        /// <summary>
+        /// Releases a reference to a shared source.
+        /// </summary>
+        /// <param name="source">The source.</param>
+        [DllImport(LibraryName, EntryPoint = "gb_source_release", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern void gb_source_release(IntPtr source);
+
+        /// <summary>
         /// Gets the number of frames in the loaded GIF.
         /// </summary>
         /// <param name="decoder">Pointer to the decoder.</param>

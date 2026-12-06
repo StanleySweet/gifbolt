@@ -6,9 +6,7 @@
 #include "DebugLog.h"
 #include "IDeviceCommandContext.h"
 #include "ITexture.h"
-#include "MemoryPool.h"
 #include "PixelConversion.h"
-#include "ThreadPool.h"
 #include "DummyDeviceCommandContext.h"
 #if defined(__APPLE__)
 #include "MetalDeviceCommandContext.h"
@@ -125,6 +123,15 @@ int ReadFromMemory(GifFileType* gif, GifByteType* destination, int size)
 }
 }  // namespace
 
+GifSource::~GifSource()
+{
+    if (gif != nullptr)
+    {
+        int error = 0;
+        DGifCloseFile(gif, &error);
+    }
+}
+
 class GifDecoder::Impl
 {
    public:
@@ -180,22 +187,17 @@ class GifDecoder::Impl
     }
 
     // Background loading support
-    GifFileType* _gif = nullptr;  ///< GIF file handle after slurp
+    std::shared_ptr<GifSource> _source;  ///< Parsed GIF, shared with decoders created from the same source
+    GifFileType* _gif = nullptr;  ///< Alias of _source->gif after slurp
     uint32_t _frameCount = 0;     ///< Total number of frames
     std::string _filePath;        ///< Stored for background loading
-    std::shared_ptr<void> _gifUserData;  ///< Keeps memory source alive for giflib callbacks
 
     std::thread _backgroundLoader;            ///< Background thread for DGifSlurp
     std::mutex _gifMutex;                     ///< Protect gif pointer access
+    std::mutex _joinMutex;                    ///< Serializes joins of the slurp thread (load and share can race)
     std::atomic<bool> _slurpComplete{false};  ///< Whether DGifSlurp finished
     std::atomic<bool> _slurpFailed{false};    ///< Whether DGifSlurp failed
 
-    // Memory optimization: PMR allocator pool for frame data
-    Memory::FrameMemoryPool _framePool;  ///< PMR pool for frame allocations
-    Memory::ArenaAllocator _tempArena;   ///< Arena for temporary decode buffers
-
-    // Thread pool for parallel frame decoding
-    std::unique_ptr<ThreadPool> _threadPool;  ///< Thread pool for parallel decoding
     std::mutex _decodeMutex;                  ///< Protect frame decoding state
 
     // Async prefetching support
@@ -215,6 +217,8 @@ class GifDecoder::Impl
     bool LoadGif(const std::string& filePath);
     bool LoadGifFromMemory(const uint8_t* data, size_t length);
     bool LoadFromCurrentSource();
+    void ResetState();                             ///< Drop the current GIF and every cache
+    bool AttachSource(std::shared_ptr<GifSource> source);
     GifFileType* OpenGif(int& error, std::shared_ptr<void>& userDataHolder);
     void BackgroundSlurp();                        ///< Background thread function
     void WaitForSlurp();                           ///< Wait for background slurp to complete
@@ -244,9 +248,6 @@ class GifDecoder::Impl
         // Stop prefetch thread first
         this->StopPrefetching();
 
-        // Drain and join queued decode tasks before the GIF they read is closed
-        this->_threadPool.reset();
-
         // Clear texture cache before destroying device context
         _textureCache.clear();
 
@@ -257,13 +258,8 @@ class GifDecoder::Impl
         {
             _backgroundLoader.join();
         }
-        if (this->_gif)
-        {
-            int error = 0;
-            DGifCloseFile(this->_gif, &error);
-            this->_gif = nullptr;
-        }
-        this->_gifUserData.reset();
+        this->_gif = nullptr;
+        this->_source.reset();
     }
 };
 
@@ -323,27 +319,13 @@ GifFileType* GifDecoder::Impl::OpenGif(int& error, std::shared_ptr<void>& userDa
     }
 }
 
-bool GifDecoder::Impl::LoadFromCurrentSource()
+void GifDecoder::Impl::ResetState()
 {
-    if (this->_sourceKind == SourceKind::None)
-    {
-        return false;
-    }
-
     this->StopPrefetching();
     this->WaitForSlurp();
 
-    // Drain and join queued decode tasks before the GIF they read is closed
-    this->_threadPool.reset();
-
-    if (this->_gif != nullptr)
-    {
-        int closeError = 0;
-        DGifCloseFile(this->_gif, &closeError);
-        this->_gif = nullptr;
-    }
-
-    this->_gifUserData.reset();
+    this->_gif = nullptr;
+    this->_source.reset();
     this->_frameCache.clear();
     this->_cachedFrameIndices.clear();
     this->_frameDecoded.clear();
@@ -355,6 +337,40 @@ bool GifDecoder::Impl::LoadFromCurrentSource()
     this->_height = 0;
     this->_slurpComplete = false;
     this->_slurpFailed = false;
+}
+
+bool GifDecoder::Impl::AttachSource(std::shared_ptr<GifSource> source)
+{
+    if (!source || source->gif == nullptr)
+    {
+        return false;
+    }
+
+    this->ResetState();
+    this->_sourceKind = SourceKind::None;
+    this->_filePath.clear();
+    this->_memoryData.clear();
+    this->_source = source;
+    this->_gif = source->gif;
+    this->_frameCount = source->frameCount;
+    this->_width = source->width;
+    this->_height = source->height;
+    this->_backgroundColor = source->backgroundColor;
+    this->_looping = source->looping;
+    this->_frameDecoded.assign(this->_frameCount, false);
+    this->_canvas.assign(static_cast<size_t>(this->_width) * this->_height, 0x00000000);
+    this->_slurpComplete = true;
+    return true;
+}
+
+bool GifDecoder::Impl::LoadFromCurrentSource()
+{
+    if (this->_sourceKind == SourceKind::None)
+    {
+        return false;
+    }
+
+    this->ResetState();
 
     int error = 0;
     std::shared_ptr<void> headerUserData;
@@ -381,9 +397,6 @@ bool GifDecoder::Impl::LoadFromCurrentSource()
 
     DGifCloseFile(tempGif, &error);
     headerUserData.reset();
-
-    size_t numThreads = std::max(1u, std::thread::hardware_concurrency() - 1);
-    this->_threadPool = std::make_unique<ThreadPool>(numThreads);
 
     this->_backgroundLoader = std::thread(&Impl::BackgroundSlurp, this);
 
@@ -414,7 +427,6 @@ void GifDecoder::Impl::BackgroundSlurp()
     {
         std::lock_guard<std::mutex> lock(this->_gifMutex);
         this->_gif = gif;
-        this->_gifUserData = userData;
         this->_frameCount = gif->ImageCount;
 
         // Check for looping extension
@@ -435,6 +447,16 @@ void GifDecoder::Impl::BackgroundSlurp()
             }
         }
 
+        auto source = std::make_shared<GifSource>();
+        source->gif = gif;
+        source->userData = userData;
+        source->frameCount = this->_frameCount;
+        source->width = this->_width;
+        source->height = this->_height;
+        source->backgroundColor = this->_backgroundColor;
+        source->looping = this->_looping;
+        this->_source = std::move(source);
+
         // Initialize frame storage: use LRU cache instead of storing all frames
         this->_frameDecoded.resize(this->_frameCount, false);
         this->_frameCache.clear();
@@ -447,6 +469,7 @@ void GifDecoder::Impl::BackgroundSlurp()
 
 void GifDecoder::Impl::WaitForSlurp()
 {
+    std::lock_guard<std::mutex> lock(this->_joinMutex);
     if (this->_backgroundLoader.joinable())
     {
         this->_backgroundLoader.join();
@@ -468,9 +491,7 @@ void GifDecoder::Impl::EnsureFrameDecoded(uint32_t frameIndex)
         return;
     }
 
-    // Decode frames in parallel batches
-    // We need to decode sequentially due to frame composition (each frame depends on previous)
-    // BUT we can decode multiple frames ahead in parallel once dependencies are met
+    // Frames compose onto one canvas, so they decode sequentially, each depending on the previous.
     std::lock_guard<std::mutex> lock(this->_decodeMutex);
 
     // Sequential decode up to requested frame (required for correct composition)
@@ -480,43 +501,6 @@ void GifDecoder::Impl::EnsureFrameDecoded(uint32_t frameIndex)
         {
             this->DecodeFrame(this->_gif, i);
             this->_frameDecoded[i] = true;
-        }
-    }
-
-    // Opportunistic background decode: submit next few frames to thread pool
-    // This only helps for sequential access patterns (common in GIF playback)
-    constexpr uint32_t OPPORTUNISTIC_AHEAD = 3;
-    for (uint32_t ahead = 1;
-         ahead <= OPPORTUNISTIC_AHEAD && (frameIndex + ahead) < this->_frameCount; ++ahead)
-    {
-        uint32_t nextFrame = frameIndex + ahead;
-        if (!this->_frameDecoded[nextFrame] && this->_threadPool)
-        {
-            // Check if all previous frames are decoded (dependency check)
-            bool canDecode = true;
-            for (uint32_t dep = 0; dep < nextFrame; ++dep)
-            {
-                if (!this->_frameDecoded[dep])
-                {
-                    canDecode = false;
-                    break;
-                }
-            }
-
-            if (canDecode)
-            {
-                // Submit to thread pool - will execute when worker is available
-                this->_threadPool->Enqueue(
-                    [this, nextFrame]()
-                    {
-                        std::lock_guard<std::mutex> decodeLock(this->_decodeMutex);
-                        if (!this->_frameDecoded[nextFrame])
-                        {
-                            this->DecodeFrame(this->_gif, nextFrame);
-                            this->_frameDecoded[nextFrame] = true;
-                        }
-                    });
-            }
         }
     }
 }
@@ -808,6 +792,17 @@ bool GifDecoder::LoadFromFile(const std::string& filePath)
 bool GifDecoder::LoadFromMemory(const uint8_t* data, size_t length)
 {
     return _pImpl->LoadGifFromMemory(data, length);
+}
+
+std::shared_ptr<GifSource> GifDecoder::ShareSource()
+{
+    _pImpl->WaitForSlurp();
+    return _pImpl->_slurpFailed ? nullptr : _pImpl->_source;
+}
+
+bool GifDecoder::AttachSource(std::shared_ptr<GifSource> source)
+{
+    return _pImpl->AttachSource(std::move(source));
 }
 
 bool GifDecoder::LoadFromUrl(const std::string& url)

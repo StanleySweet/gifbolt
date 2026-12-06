@@ -36,10 +36,10 @@ extern "C"
     /// \brief Rendering backend types.
     typedef enum
     {
-        GB_BACKEND_DUMMY = 0,    ///< Dummy/CPU-only backend
-        GB_BACKEND_D3D11 = 1,    ///< DirectX 11 backend
-        GB_BACKEND_METAL = 2,    ///< Metal backend (macOS/iOS)
-        GB_BACKEND_D3D9EX = 3    ///< DirectX 9Ex backend (WPF D3DImage)
+        GB_BACKEND_DUMMY = 0,  ///< Dummy/CPU-only backend
+        GB_BACKEND_D3D11 = 1,  ///< DirectX 11 backend
+        GB_BACKEND_METAL = 2,  ///< Metal backend (macOS/iOS)
+        GB_BACKEND_D3D9EX = 3  ///< DirectX 9Ex backend (WPF D3DImage)
     } gb_backend_e;
 
     /// \defgroup Decoder GIF Decoder Functions
@@ -50,7 +50,8 @@ extern "C"
     GB_API gb_decoder_t gb_decoder_create(void);
 
     /// \brief Creates a new GIF decoder instance with a specified backend.
-    /// \param backend The backend to use (GB_BACKEND_DUMMY, GB_BACKEND_D3D11, GB_BACKEND_METAL, GB_BACKEND_D3D9EX).
+    /// \param backend The backend to use (GB_BACKEND_DUMMY, GB_BACKEND_D3D11, GB_BACKEND_METAL,
+    /// GB_BACKEND_D3D9EX).
     /// \return A handle to the decoder, or NULL if creation fails or backend is unavailable.
     GB_API gb_decoder_t gb_decoder_create_with_backend(int backend);
 
@@ -70,6 +71,26 @@ extern "C"
     /// \param length Length of the buffer in bytes.
     /// \return 1 if successful; 0 otherwise.
     GB_API int gb_decoder_load_from_memory(gb_decoder_t decoder, const void* data, int length);
+
+    /// \typedef gb_source_t
+    /// \brief Reference to a parsed GIF that several decoders can share.
+    typedef void* gb_source_t;
+
+    /// \brief Waits until the GIF is parsed and returns a reference to it; release it with
+    /// gb_source_release.
+    /// \param decoder The decoder handle.
+    /// \return The shared source, or NULL when nothing loaded.
+    GB_API gb_source_t gb_decoder_share_source(gb_decoder_t decoder);
+
+    /// \brief Makes a decoder use a shared source instead of loading the GIF again.
+    /// \param decoder The decoder handle.
+    /// \param source A source from gb_decoder_share_source.
+    /// \return 1 if successful; 0 otherwise.
+    GB_API int gb_decoder_attach_source(gb_decoder_t decoder, gb_source_t source);
+
+    /// \brief Releases a reference to a shared source. The parsed GIF is freed with its last user.
+    /// \param source The source, or NULL.
+    GB_API void gb_source_release(gb_source_t source);
 
     /// \brief Gets the total number of frames in the loaded GIF.
     /// \param decoder The decoder handle.
@@ -241,8 +262,10 @@ extern "C"
     /// \return 1 if successful; 0 otherwise.
     /// \remarks The buffer is reference-counted. Call gb_pixel_buffer_release() when done.
     ///          The returned buffer is owned by the caller and must be released.
-    GB_API int gb_decoder_get_frame_pixels_bgra32_premultiplied_buffer(gb_decoder_t decoder, int index,
-                                                                       gb_pixel_buffer_t* buffer, int* byteCount);
+    GB_API int gb_decoder_get_frame_pixels_bgra32_premultiplied_buffer(gb_decoder_t decoder,
+                                                                       int index,
+                                                                       gb_pixel_buffer_t* buffer,
+                                                                       int* byteCount);
 
     /// \brief Gets scaled BGRA32 premultiplied pixel data as a reference-counted buffer.
     /// \param decoder The decoder handle.
@@ -276,7 +299,8 @@ extern "C"
     /// \remarks Call this if you need an additional reference to the buffer.
     GB_API void gb_pixel_buffer_add_ref(gb_pixel_buffer_t buffer);
 
-    /// \brief Decrements the reference count and releases the pixel buffer if ref count reaches zero.
+    /// \brief Decrements the reference count and releases the pixel buffer if ref count reaches
+    /// zero.
     /// \param buffer The pixel buffer handle (can be NULL).
     /// \remarks Always call this when done with a buffer to avoid memory leaks.
     GB_API void gb_pixel_buffer_release(gb_pixel_buffer_t buffer);
@@ -322,7 +346,7 @@ extern "C"
     /// \param frameIndex The frame index to update in the GPU texture.
     /// \return 1 if update succeeded; 0 if no GPU texture available or error occurred.
     /// \remarks This function must be called before using GetNativeTexturePtr() to ensure
-    ///          the GPU texture contains the correct frame data. This is critical for 
+    ///          the GPU texture contains the correct frame data. This is critical for
     ///          GPU-accelerated rendering on D3D backends.
     GB_API int gb_decoder_update_gpu_texture(gb_decoder_t decoder, int frameIndex);
 
@@ -336,8 +360,10 @@ extern "C"
 
     /// \brief Gets the native GPU texture pointer for the current frame.
     /// \param decoder A valid GIF decoder handle.
-    /// \return Native texture pointer (ID3D9Surface* for D3D, MTLTexture* for Metal), or nullptr on error.
-    /// \remarks Call gb_decoder_advance_and_update_gpu_texture() first to ensure texture is current.
+    /// \return Native texture pointer (ID3D9Surface* for D3D, MTLTexture* for Metal), or nullptr on
+    /// error.
+    /// \remarks Call gb_decoder_advance_and_update_gpu_texture() first to ensure texture is
+    /// current.
     ///          This function performs no GPU operations, just returns the current pointer.
     GB_API void* gb_decoder_get_current_gpu_texture_ptr(gb_decoder_t decoder);
 
@@ -372,16 +398,16 @@ extern "C"
 
     /// \struct gb_decoder_metadata_s
     /// \brief Consolidated GIF metadata.
-    /// \remarks More efficient than making separate calls to get width, height, frame count, and loop count.
-    /// All configuration parameters are returned in a single call during Load().
+    /// \remarks More efficient than making separate calls to get width, height, frame count, and
+    /// loop count. All configuration parameters are returned in a single call during Load().
     typedef struct
     {
-        int width;            ///< Image width in pixels.
-        int height;           ///< Image height in pixels.
-        int frameCount;       ///< Total number of frames.
-        int loopCount;        ///< Loop count (-1=infinite, >=0=specific count).
-        int minFrameDelayMs;  ///< Minimum frame delay threshold in milliseconds.
-        unsigned int maxCachedFrames; ///< Maximum number of frames to cache.
+        int width;                     ///< Image width in pixels.
+        int height;                    ///< Image height in pixels.
+        int frameCount;                ///< Total number of frames.
+        int loopCount;                 ///< Loop count (-1=infinite, >=0=specific count).
+        int minFrameDelayMs;           ///< Minimum frame delay threshold in milliseconds.
+        unsigned int maxCachedFrames;  ///< Maximum number of frames to cache.
     } gb_decoder_metadata_s;
 
     /// \brief Gets consolidated GIF metadata in a single call.
@@ -396,20 +422,24 @@ extern "C"
     /// \brief Result of a frame advance operation.
     typedef struct
     {
-        int nextFrame;          ///< The next frame index.
-        int isComplete;         ///< 1 if animation has completed, 0 otherwise.
-        int updatedRepeatCount; ///< The updated repeat count (-1=infinite, 0=stop, >0=remaining repeats).
+        int nextFrame;           ///< The next frame index.
+        int isComplete;          ///< 1 if animation has completed, 0 otherwise.
+        int updatedRepeatCount;  ///< The updated repeat count (-1=infinite, 0=stop, >0=remaining
+                                 ///< repeats).
     } gb_frame_advance_result_s;
 
     /// \struct gb_frame_advance_timed_result_s
     /// \brief Consolidated result of a timed frame advance operation.
-    /// \remarks Combines frame advancement, timing, and repeat count management in a single operation.
+    /// \remarks Combines frame advancement, timing, and repeat count management in a single
+    /// operation.
     typedef struct
     {
-        int nextFrame;          ///< The next frame index after advancement.
-        int isComplete;         ///< 1 if animation has completed, 0 otherwise.
-        int updatedRepeatCount; ///< The updated repeat count (-1=infinite, 0=stop, >0=remaining repeats).
-        int effectiveDelayMs;   ///< The effective frame delay in milliseconds (after minimum threshold applied).
+        int nextFrame;           ///< The next frame index after advancement.
+        int isComplete;          ///< 1 if animation has completed, 0 otherwise.
+        int updatedRepeatCount;  ///< The updated repeat count (-1=infinite, 0=stop, >0=remaining
+                                 ///< repeats).
+        int effectiveDelayMs;    ///< The effective frame delay in milliseconds (after minimum
+                                 ///< threshold applied).
     } gb_frame_advance_timed_result_s;
 
     /// \brief Advances to the next frame in a GIF animation.
@@ -419,8 +449,8 @@ extern "C"
     /// \return A gb_frame_advance_result_s containing the next frame and updated state.
     /// \remarks frameCount must be >= 1. Otherwise, returns with isComplete=1.
     /// \deprecated Use gb_decoder_advance_frame_timed() for consolidated frame advancement.
-    GB_API gb_frame_advance_result_s gb_decoder_advance_frame(
-        int currentFrame, int frameCount, int repeatCount);
+    GB_API gb_frame_advance_result_s gb_decoder_advance_frame(int currentFrame, int frameCount,
+                                                              int repeatCount);
 
     /// \brief Performs consolidated frame advancement with timing and repeat count management.
     /// \param currentFrame The current frame index (0-based).
@@ -428,13 +458,18 @@ extern "C"
     /// \param repeatCount The current repeat count (-1 = infinite, 0 = stop, >0 = repeat N times).
     /// \param rawFrameDelayMs The raw frame delay from GIF metadata (in milliseconds).
     /// \param minFrameDelayMs The minimum frame delay threshold (in milliseconds).
-    /// \return A gb_frame_advance_timed_result_s containing the next frame, timing info, and updated state.
+    /// \return A gb_frame_advance_timed_result_s containing the next frame, timing info, and
+    /// updated state.
     /// \remarks This function consolidates frame advancement, delay computation, and repeat count
-    ///          management into a single operation, reducing the overhead of multiple P/Invoke calls.
-    ///          Equivalent to calling gb_decoder_advance_frame(), gb_decoder_get_effective_frame_delay(),
-    ///          and managing repeat counts manually, but in one efficient call.
-    GB_API gb_frame_advance_timed_result_s gb_decoder_advance_frame_timed(
-        int currentFrame, int frameCount, int repeatCount, int rawFrameDelayMs, int minFrameDelayMs);
+    ///          management into a single operation, reducing the overhead of multiple P/Invoke
+    ///          calls. Equivalent to calling gb_decoder_advance_frame(),
+    ///          gb_decoder_get_effective_frame_delay(), and managing repeat counts manually, but in
+    ///          one efficient call.
+    GB_API gb_frame_advance_timed_result_s gb_decoder_advance_frame_timed(int currentFrame,
+                                                                          int frameCount,
+                                                                          int repeatCount,
+                                                                          int rawFrameDelayMs,
+                                                                          int minFrameDelayMs);
 
     /// \brief Computes the repeat count from a repeat behavior string.
     /// \param repeatBehavior The repeat behavior string (e.g., "Forever", "3x", "0x", or NULL).
@@ -453,9 +488,10 @@ extern "C"
     /// \param maxCachedFrames Maximum frames to keep cached.
     /// \return The recommended cache size in frames.
     /// \remarks Result is clamped between minCachedFrames and maxCachedFrames.
-    GB_API unsigned int gb_decoder_calculate_adaptive_cache_size(
-        int frameCount, float cachePercentage, unsigned int minCachedFrames,
-        unsigned int maxCachedFrames);
+    GB_API unsigned int gb_decoder_calculate_adaptive_cache_size(int frameCount,
+                                                                 float cachePercentage,
+                                                                 unsigned int minCachedFrames,
+                                                                 unsigned int maxCachedFrames);
     /// @}
 
     /// \defgroup AnimationContext Animation State Management
@@ -470,21 +506,22 @@ extern "C"
     /// \remarks Contains the essential state needed for frame advancement and playback control.
     typedef struct
     {
-        int currentFrame;       ///< Currently displayed frame index (0-based).
-        int repeatCount;        ///< Repeat count management (-1=infinite, 0=complete, >0=remaining).
-        int isPlaying;          ///< 1 if animation is playing, 0 if paused/stopped.
-        int isLooping;          ///< 1 if animation loops, 0 for single playback.
+        int currentFrame;  ///< Currently displayed frame index (0-based).
+        int repeatCount;   ///< Repeat count management (-1=infinite, 0=complete, >0=remaining).
+        int isPlaying;     ///< 1 if animation is playing, 0 if paused/stopped.
+        int isLooping;     ///< 1 if animation loops, 0 for single playback.
     } gb_animation_state_s;
 
     /// \brief Creates a new animation context for managing playback state.
     /// \param frameCount The total number of frames in the GIF.
-    /// \param loopCount The loop count from GIF metadata (-1=infinite, 0=no loop, >0=specific count).
+    /// \param loopCount The loop count from GIF metadata (-1=infinite, 0=no loop, >0=specific
+    /// count).
     /// \param repeatBehavior Optional repeat behavior override (NULL uses loopCount).
     /// \return A handle to the animation context, or NULL on error.
     /// \remarks The context encapsulates frame advancement, repeat counting, and playback state
     ///          management, reducing the need for separate state variables in C#.
-    GB_API gb_animation_context_t gb_animation_context_create(
-        int frameCount, int loopCount, const char* repeatBehavior);
+    GB_API gb_animation_context_t gb_animation_context_create(int frameCount, int loopCount,
+                                                              const char* repeatBehavior);
 
     /// \brief Destroys an animation context and releases resources.
     /// \param context The animation context handle to destroy (can be NULL).
@@ -513,20 +550,21 @@ extern "C"
     ///          consolidating frame advancement and state management into a single operation.
     typedef struct
     {
-        int nextFrame;          ///< The next frame index.
-        int isComplete;         ///< 1 if animation has completed, 0 otherwise.
-        int updatedRepeatCount; ///< The updated repeat count.
-        int effectiveDelayMs;   ///< The effective frame delay in milliseconds.
+        int nextFrame;           ///< The next frame index.
+        int isComplete;          ///< 1 if animation has completed, 0 otherwise.
+        int updatedRepeatCount;  ///< The updated repeat count.
+        int effectiveDelayMs;    ///< The effective frame delay in milliseconds.
     } gb_animation_advance_result_s;
 
     GB_API int gb_animation_context_advance(gb_animation_context_t context, int rawFrameDelayMs,
-                                           int minFrameDelayMs,
-                                           gb_animation_advance_result_s* result);
+                                            int minFrameDelayMs,
+                                            gb_animation_advance_result_s* result);
 
     /// \brief Sets a custom repeat count for the animation.
     /// \param context The animation context handle.
     /// \param repeatCount -1 for infinite, 0 to stop, >0 for specific repeat count.
-    GB_API void gb_animation_context_set_repeat_count(gb_animation_context_t context, int repeatCount);
+    GB_API void gb_animation_context_set_repeat_count(gb_animation_context_t context,
+                                                      int repeatCount);
 
     /// \brief Gets the current repeat count.
     /// \param context The animation context handle.
@@ -541,7 +579,8 @@ extern "C"
     /// \brief Sets the current frame index.
     /// \param context The animation context handle.
     /// \param frameIndex The frame index to set (0-based).
-    GB_API void gb_animation_context_set_current_frame(gb_animation_context_t context, int frameIndex);
+    GB_API void gb_animation_context_set_current_frame(gb_animation_context_t context,
+                                                       int frameIndex);
 
     /// @}
 

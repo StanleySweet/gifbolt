@@ -337,6 +337,31 @@ extern "C"
         return ptr->LoadFromMemory(bytes, static_cast<size_t>(length)) ? 1 : 0;
     }
 
+    GB_API gb_source_t gb_decoder_share_source(gb_decoder_t decoder)
+    {
+        if (decoder == nullptr)
+        {
+            return nullptr;
+        }
+        auto source = reinterpret_cast<GifDecoder*>(decoder)->ShareSource();
+        return source ? new std::shared_ptr<GifSource>(std::move(source)) : nullptr;
+    }
+
+    GB_API int gb_decoder_attach_source(gb_decoder_t decoder, gb_source_t source)
+    {
+        if ((decoder == nullptr) || (source == nullptr))
+        {
+            return 0;
+        }
+        auto* shared = reinterpret_cast<std::shared_ptr<GifSource>*>(source);
+        return reinterpret_cast<GifDecoder*>(decoder)->AttachSource(*shared) ? 1 : 0;
+    }
+
+    GB_API void gb_source_release(gb_source_t source)
+    {
+        delete reinterpret_cast<std::shared_ptr<GifSource>*>(source);
+    }
+
     GB_API int gb_decoder_get_frame_count(gb_decoder_t decoder)
     {
         if (decoder == nullptr)

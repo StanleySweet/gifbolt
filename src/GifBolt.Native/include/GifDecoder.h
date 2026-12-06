@@ -11,6 +11,8 @@
 #include "IDeviceCommandContext.h"
 #include "ScalingFilter.h"
 
+struct GifFileType;  // giflib
+
 namespace GifBolt
 {
 
@@ -37,6 +39,24 @@ struct GifFrame
     uint32_t delayMs;              ///< Display duration in milliseconds
     DisposalMethod disposal;       ///< Frame disposal method
     int32_t transparentIndex;      ///< Index of transparent color (-1 if none)
+};
+
+/// \struct GifSource
+/// \brief A parsed GIF (immutable once built). Decoders created from the same GIF share one, so the
+/// compressed data and rasters exist once; each decoder keeps its own canvas and frame cache.
+struct GifSource
+{
+    GifFileType* gif = nullptr;      ///< giflib handle after DGifSlurp
+    std::shared_ptr<void> userData;  ///< Keeps the memory source of giflib callbacks alive
+    uint32_t frameCount = 0;         ///< Total number of frames
+    uint32_t width = 0;              ///< Canvas width
+    uint32_t height = 0;             ///< Canvas height
+    uint32_t backgroundColor = 0;    ///< Background color (ABGR)
+    bool looping = false;            ///< Whether the GIF carries a looping extension
+    GifSource() = default;
+    GifSource(const GifSource&) = delete;
+    GifSource& operator=(const GifSource&) = delete;
+    ~GifSource();
 };
 
 /// \class GifDecoder
@@ -95,6 +115,16 @@ class GifDecoder
     /// \param length Length of the buffer in bytes.
     /// \return true if the GIF was loaded successfully; false otherwise.
     bool LoadFromMemory(const uint8_t* data, size_t length);
+
+    /// \brief Waits until the GIF is parsed and returns the parsed GIF so another decoder can share
+    /// it.
+    /// \return The parsed GIF, or null when nothing loaded.
+    std::shared_ptr<GifSource> ShareSource();
+
+    /// \brief Uses a parsed GIF obtained from another decoder instead of loading one.
+    /// \param source The parsed GIF.
+    /// \return true when attached.
+    bool AttachSource(std::shared_ptr<GifSource> source);
 
     /// \brief Loads a GIF image from a URL.
     /// \param url The URL to the GIF image.

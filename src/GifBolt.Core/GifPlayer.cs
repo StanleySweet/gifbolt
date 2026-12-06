@@ -58,6 +58,7 @@ public sealed class GifPlayer : IDisposable
     }
 
     private DecoderHandle? _decoder;
+    private SharedGifSource? _shared;
     private Backend _requestedBackend = Backend.Dummy;
 
     /// <summary>Gets or sets the percentage of frames to cache (0.0 to 1.0). Default is 0.1 (10%).</summary>
@@ -203,6 +204,7 @@ public sealed class GifPlayer : IDisposable
         }
 
         return this.LoadDecoder(
+            SharedGifSources.KeyOf(path),
             handle => Native.gb_decoder_load_from_path(handle, path) != 0,
             $"path:{path}");
     }
@@ -218,6 +220,7 @@ public sealed class GifPlayer : IDisposable
         }
 
         return this.LoadDecoder(
+            SharedGifSources.KeyOf(data),
             handle => this.LoadFromMemory(handle, data),
             $"memory:{data.Length}b");
     }
@@ -634,9 +637,54 @@ public sealed class GifPlayer : IDisposable
             this._decoder.Dispose();
             this._decoder = null;
         }
+
+        this.ReleaseSharedSource();
     }
 
-    private bool LoadDecoder(Func<DecoderHandle, bool> loader, string debugContext)
+    private void ReleaseSharedSource()
+    {
+        if (this._shared != null)
+        {
+            SharedGifSources.Release(this._shared);
+            this._shared = null;
+        }
+    }
+
+    // Players loading the same file or bytes (key) share one parsed copy; the others decode from it.
+    private bool LoadDecoder(string? key, Func<DecoderHandle, bool> loader, string debugContext)
+    {
+        this.ReleaseSharedSource();
+        Func<DecoderHandle, bool> load = loader;
+        if (key != null)
+        {
+            load = handle =>
+            {
+                SharedGifSource? shared = SharedGifSources.Acquire(key);
+                if (shared != null && Native.gb_decoder_attach_source(handle, shared.Handle) != 0)
+                {
+                    this._shared = shared;
+                    return true;
+                }
+
+                if (shared != null)
+                {
+                    SharedGifSources.Release(shared);
+                }
+
+                if (!loader(handle))
+                {
+                    return false;
+                }
+
+                this._shared = SharedGifSources.Publish(key, handle);
+                return true;
+            };
+        }
+
+        return this.LoadDecoderCore(load, debugContext);
+    }
+
+    private bool LoadDecoderCore(Func<DecoderHandle, bool> loader, string debugContext)
     {
         // If decoder already exists (created with CreateWithBackend), reuse it
         // Otherwise create a new decoder using the requested backend type
