@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  # Native C++ tests (Catch2) plus the Gherkin specs, which load the native library built here.
+  native-and-specs:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            lib-dir: build/src/GifBolt.Native
+          - os: macos-latest
+            lib-dir: build/src/GifBolt.Native
+          - os: windows-latest
+            lib-dir: build/src/GifBolt.Native/Release
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build native
+        run: cmake --build build --config Release
+
+      - name: Native tests
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Gherkin specs
+        shell: bash
+        run: dotnet test tests/GifBolt.Specs -c Release -p:NativeLibDir="$GITHUB_WORKSPACE/${{ matrix.lib-dir }}"
+
+  # Windows-only front ends: WPF (net472) and its sample must compile.
+  wpf:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Build WPF library and sample
+        run: dotnet build samples/GifBolt.SampleApp -c Release
+
+  avalonia:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Build Avalonia library and sample
+        run: dotnet build samples/GifBolt.AvaloniaApp -c Release
