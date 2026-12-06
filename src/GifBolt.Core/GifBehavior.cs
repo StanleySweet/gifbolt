@@ -43,6 +43,23 @@ namespace GifBolt
             return File.Exists(source) ? source : null;
         }
 
+        /// <summary>Reads a stream completely, from its start when it can seek.</summary>
+        /// <param name="stream">The stream.</param>
+        /// <returns>The bytes.</returns>
+        public static byte[] ReadAll(Stream stream)
+        {
+            if (stream.CanSeek)
+            {
+                stream.Seek(0, SeekOrigin.Begin);
+            }
+
+            using (var memory = new MemoryStream())
+            {
+                stream.CopyTo(memory);
+                return memory.ToArray();
+            }
+        }
+
         /// <summary>
         /// Applies the behavior settings to a freshly loaded controller and optionally starts it.
         /// </summary>

@@ -32,8 +32,6 @@ namespace XamlAnimatedGif
     /// </summary>
     public static class AnimationBehavior
     {
-        #region SourceUri
-
         /// <summary>Gets the GIF source: a pack, http(s) or file Uri, or a relative path.</summary>
         /// <param name="image">The image.</param>
         /// <returns>The source Uri.</returns>
@@ -48,10 +46,6 @@ namespace XamlAnimatedGif
         /// <summary>Identifies the SourceUri attached property.</summary>
         public static readonly DependencyProperty SourceUriProperty =
             DependencyProperty.RegisterAttached("SourceUri", typeof(Uri), typeof(AnimationBehavior), new PropertyMetadata(null, SourceChanged));
-
-        #endregion
-
-        #region SourceStream
 
         /// <summary>Gets the stream the GIF is read from.</summary>
         /// <param name="obj">The image.</param>
@@ -69,10 +63,6 @@ namespace XamlAnimatedGif
         public static readonly DependencyProperty SourceStreamProperty =
             DependencyProperty.RegisterAttached("SourceStream", typeof(Stream), typeof(AnimationBehavior), new PropertyMetadata(null, SourceChanged));
 
-        #endregion
-
-        #region RepeatBehavior
-
         /// <summary>Gets how often the animation repeats; the default uses the GIF's own loop count.</summary>
         /// <param name="obj">The image.</param>
         /// <returns>The repeat behavior.</returns>
@@ -88,10 +78,6 @@ namespace XamlAnimatedGif
         public static readonly DependencyProperty RepeatBehaviorProperty =
             DependencyProperty.RegisterAttached("RepeatBehavior", typeof(RepeatBehavior), typeof(AnimationBehavior), new PropertyMetadata(default(RepeatBehavior), RepeatBehaviorChanged));
 
-        #endregion
-
-        #region CacheFramesInMemory
-
         /// <summary>Gets whether every decoded frame is kept in memory.</summary>
         /// <param name="element">The image.</param>
         /// <returns>true to cache all frames.</returns>
@@ -105,10 +91,6 @@ namespace XamlAnimatedGif
         /// <summary>Identifies the CacheFramesInMemory attached property.</summary>
         public static readonly DependencyProperty CacheFramesInMemoryProperty =
             DependencyProperty.RegisterAttached("CacheFramesInMemory", typeof(bool), typeof(AnimationBehavior), new PropertyMetadata(false, SourceChanged));
-
-        #endregion
-
-        #region AutoStart
 
         /// <summary>Gets whether the animation starts when it is loaded.</summary>
         /// <param name="obj">The image.</param>
@@ -124,10 +106,6 @@ namespace XamlAnimatedGif
         public static readonly DependencyProperty AutoStartProperty =
             DependencyProperty.RegisterAttached("AutoStart", typeof(bool), typeof(AnimationBehavior), new PropertyMetadata(true));
 
-        #endregion
-
-        #region AnimateInDesignMode
-
         /// <summary>Gets whether the animation also runs in the designer.</summary>
         /// <param name="obj">The image.</param>
         /// <returns>true to animate in design mode.</returns>
@@ -142,10 +120,6 @@ namespace XamlAnimatedGif
         public static readonly DependencyProperty AnimateInDesignModeProperty =
             DependencyProperty.RegisterAttached("AnimateInDesignMode", typeof(bool), typeof(AnimationBehavior), new PropertyMetadata(false, SourceChanged));
 
-        #endregion
-
-        #region DownloadCacheLocation
-
         /// <summary>Gets the folder where downloaded GIFs are cached.</summary>
         /// <returns>The folder, or null when caching is off.</returns>
         public static string? GetDownloadCacheLocation() => GifSourceLoader.DownloadCacheLocation;
@@ -153,10 +127,6 @@ namespace XamlAnimatedGif
         /// <summary>Sets the folder where downloaded GIFs are cached.</summary>
         /// <param name="value">The folder; null turns caching off.</param>
         public static void SetDownloadCacheLocation(string? value) => GifSourceLoader.DownloadCacheLocation = value;
-
-        #endregion
-
-        #region Animator
 
         /// <summary>Gets the object that controls the animation of an image, or null while none is loaded.</summary>
         /// <param name="obj">The image.</param>
@@ -169,10 +139,6 @@ namespace XamlAnimatedGif
         /// <summary>Identifies the Animator attached property.</summary>
         public static readonly DependencyProperty AnimatorProperty =
             DependencyProperty.RegisterAttached("Animator", typeof(Animator), typeof(AnimationBehavior), new PropertyMetadata(null));
-
-        #endregion
-
-        #region GifBolt extensions
 
         /// <summary>Gets how frames are drawn: software bitmap or GPU surface.</summary>
         /// <param name="image">The image.</param>
@@ -215,10 +181,6 @@ namespace XamlAnimatedGif
         /// <summary>Identifies the FpsText attached property.</summary>
         public static readonly DependencyProperty FpsTextProperty =
             DependencyProperty.RegisterAttached("FpsText", typeof(string), typeof(AnimationBehavior), new PropertyMetadata("FPS: --"));
-
-        #endregion
-
-        #region Events
 
         /// <summary>Identifies the Error routed event.</summary>
         public static readonly RoutedEvent ErrorEvent =
@@ -290,8 +252,6 @@ namespace XamlAnimatedGif
         /// <param name="handler">The handler.</param>
         public static void RemoveAnimationCompletedHandler(DependencyObject d, AnimationCompletedEventHandler handler) => (d as UIElement)?.RemoveHandler(AnimationCompletedEvent, handler);
 
-        #endregion
-
         private static readonly DependencyProperty SeqNumProperty =
             DependencyProperty.RegisterAttached("SeqNum", typeof(int), typeof(AnimationBehavior), new PropertyMetadata(0));
 
@@ -308,7 +268,7 @@ namespace XamlAnimatedGif
 
         private static void RepeatBehaviorChanged(DependencyObject o, DependencyPropertyChangedEventArgs e)
         {
-            if (o is Image image && (WpfControllerBase?)image.GetValue(ControllerProperty) is WpfControllerBase controller)
+            if (o is Image image && image.GetValue(ControllerProperty) is WpfControllerBase controller)
             {
                 ApplyRepeat(controller, (RepeatBehavior)e.NewValue);
             }
@@ -316,7 +276,7 @@ namespace XamlAnimatedGif
 
         private static void ScalingFilterChanged(DependencyObject o, DependencyPropertyChangedEventArgs e)
         {
-            if (o is Image image && (WpfControllerBase?)image.GetValue(ControllerProperty) is WpfControllerBase controller)
+            if (o is Image image && image.GetValue(ControllerProperty) is WpfControllerBase controller)
             {
                 controller.SetScalingFilter((ScalingFilter)e.NewValue);
             }
@@ -377,7 +337,7 @@ namespace XamlAnimatedGif
 
                 if (DesignerProperties.GetIsInDesignMode(image) && !GetAnimateInDesignMode(image))
                 {
-                    SetStaticImage(image, uri, stream != null ? GifSourceLoader.ReadAll(stream) : null);
+                    SetStaticImage(image, uri, stream != null ? GifBehavior.ReadAll(stream) : null);
                     return;
                 }
 
@@ -385,7 +345,7 @@ namespace XamlAnimatedGif
                 byte[]? bytes = null;
                 if (stream != null)
                 {
-                    bytes = GifSourceLoader.ReadAll(stream);
+                    bytes = GifBehavior.ReadAll(stream);
                 }
                 else
                 {

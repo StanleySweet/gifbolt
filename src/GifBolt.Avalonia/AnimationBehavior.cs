@@ -108,245 +108,91 @@ namespace GifBolt.Avalonia
             AutoStartProperty.Changed.AddClassHandler<Image>(OnAutoStartChanged);
         }
 
-        /// <summary>
-        /// Gets the value of the SourceUri attached property.
-        /// </summary>
+        /// <summary>Gets the SourceUri attached property.</summary>
         /// <param name="image">The Image control.</param>
-        /// <returns>The source URI value.</returns>
-        public static string? GetSourceUri(Image image)
-        {
-            if (image == null)
-            {
-                throw new ArgumentNullException(nameof(image));
-            }
+        /// <returns>The property value.</returns>
+        public static string? GetSourceUri(Image image) => Get(image, SourceUriProperty);
 
-            return image.GetValue(SourceUriProperty);
-        }
-
-        /// <summary>
-        /// Sets the value of the SourceUri attached property.
-        /// </summary>
+        /// <summary>Sets the SourceUri attached property.</summary>
         /// <param name="image">The Image control.</param>
-        /// <param name="value">The source URI to set.</param>
-        public static void SetSourceUri(Image image, string? value)
-        {
-            if (image == null)
-            {
-                throw new ArgumentNullException(nameof(image));
-            }
+        /// <param name="value">The value to set.</param>
+        public static void SetSourceUri(Image image, string? value) => Set(image, SourceUriProperty, value);
 
-            image.SetValue(SourceUriProperty, value);
-        }
-
-        /// <summary>
-        /// Gets the value of the RepeatBehavior attached property.
-        /// </summary>
+        /// <summary>Gets the RepeatBehavior attached property.</summary>
         /// <param name="image">The Image control.</param>
-        /// <returns>The repeat behavior value.</returns>
-        public static string? GetRepeatBehavior(Image image)
-        {
-            if (image == null)
-            {
-                throw new ArgumentNullException(nameof(image));
-            }
+        /// <returns>The property value.</returns>
+        public static string? GetRepeatBehavior(Image image) => Get(image, RepeatBehaviorProperty);
 
-            return image.GetValue(RepeatBehaviorProperty);
-        }
-
-        /// <summary>
-        /// Sets the value of the RepeatBehavior attached property.
-        /// </summary>
+        /// <summary>Sets the RepeatBehavior attached property.</summary>
         /// <param name="image">The Image control.</param>
-        /// <param name="value">The repeat behavior to set.</param>
-        public static void SetRepeatBehavior(Image image, string? value)
-        {
-            if (image == null)
-            {
-                throw new ArgumentNullException(nameof(image));
-            }
+        /// <param name="value">The value to set.</param>
+        public static void SetRepeatBehavior(Image image, string? value) => Set(image, RepeatBehaviorProperty, value);
 
-            image.SetValue(RepeatBehaviorProperty, value);
-        }
-
-        /// <summary>
-        /// Gets the value of the AnimateInDesignMode attached property.
-        /// </summary>
+        /// <summary>Gets the AnimateInDesignMode attached property.</summary>
         /// <param name="image">The Image control.</param>
-        /// <returns>Whether animation should occur in design mode.</returns>
-        public static bool GetAnimateInDesignMode(Image image)
-        {
-            if (image == null)
-            {
-                throw new ArgumentNullException(nameof(image));
-            }
+        /// <returns>The property value.</returns>
+        public static bool GetAnimateInDesignMode(Image image) => Get(image, AnimateInDesignModeProperty);
 
-            return image.GetValue(AnimateInDesignModeProperty);
-        }
-
-        /// <summary>
-        /// Sets the value of the AnimateInDesignMode attached property.
-        /// </summary>
+        /// <summary>Sets the AnimateInDesignMode attached property.</summary>
         /// <param name="image">The Image control.</param>
-        /// <param name="value">Whether to animate in design mode.</param>
-        public static void SetAnimateInDesignMode(Image image, bool value)
-        {
-            if (image == null)
-            {
-                throw new ArgumentNullException(nameof(image));
-            }
+        /// <param name="value">The value to set.</param>
+        public static void SetAnimateInDesignMode(Image image, bool value) => Set(image, AnimateInDesignModeProperty, value);
 
-            image.SetValue(AnimateInDesignModeProperty, value);
-        }
-
-        /// <summary>
-        /// Gets the FPS text attached property value.
-        /// </summary>
+        /// <summary>Gets the FpsText attached property.</summary>
         /// <param name="image">The Image control.</param>
-        /// <returns>The FPS text.</returns>
-        public static string? GetFpsText(Image image)
-        {
-            if (image == null)
-            {
-                throw new ArgumentNullException(nameof(image));
-            }
+        /// <returns>The property value.</returns>
+        public static string? GetFpsText(Image image) => Get(image, FpsTextProperty);
 
-            return image.GetValue(FpsTextProperty);
-        }
-
-        /// <summary>
-        /// Sets the FPS text attached property value.
-        /// </summary>
+        /// <summary>Sets the FpsText attached property.</summary>
         /// <param name="image">The Image control.</param>
-        /// <param name="value">The FPS text.</param>
-        public static void SetFpsText(Image image, string? value)
-        {
-            if (image == null)
-            {
-                throw new ArgumentNullException(nameof(image));
-            }
+        /// <param name="value">The value to set.</param>
+        public static void SetFpsText(Image image, string? value) => Set(image, FpsTextProperty, value);
 
-            image.SetValue(FpsTextProperty, value);
-        }
-
-        /// <summary>
-        /// Gets the value of the ScalingFilter attached property.
-        /// </summary>
+        /// <summary>Gets the ScalingFilter attached property.</summary>
         /// <param name="image">The Image control.</param>
-        /// <returns>The scaling filter value.</returns>
-        public static ScalingFilter GetScalingFilter(Image image)
-        {
-            if (image == null)
-            {
-                throw new ArgumentNullException(nameof(image));
-            }
+        /// <returns>The property value.</returns>
+        public static ScalingFilter GetScalingFilter(Image image) => Get(image, ScalingFilterProperty);
 
-            return image.GetValue(ScalingFilterProperty);
-        }
-
-        /// <summary>
-        /// Sets the value of the ScalingFilter attached property.
-        /// </summary>
+        /// <summary>Sets the ScalingFilter attached property.</summary>
         /// <param name="image">The Image control.</param>
-        /// <param name="value">The scaling filter to set.</param>
-        public static void SetScalingFilter(Image image, ScalingFilter value)
-        {
-            if (image == null)
-            {
-                throw new ArgumentNullException(nameof(image));
-            }
+        /// <param name="value">The value to set.</param>
+        public static void SetScalingFilter(Image image, ScalingFilter value) => Set(image, ScalingFilterProperty, value);
 
-            image.SetValue(ScalingFilterProperty, value);
-        }
-
-        /// <summary>
-        /// Gets the value of the AutoStart attached property.
-        /// </summary>
+        /// <summary>Gets the AutoStart attached property.</summary>
         /// <param name="image">The Image control.</param>
-        /// <returns>Whether animation starts automatically.</returns>
-        public static bool GetAutoStart(Image image)
-        {
-            if (image == null)
-            {
-                throw new ArgumentNullException(nameof(image));
-            }
+        /// <returns>The property value.</returns>
+        public static bool GetAutoStart(Image image) => Get(image, AutoStartProperty);
 
-            return image.GetValue(AutoStartProperty);
-        }
-
-        /// <summary>
-        /// Sets the value of the AutoStart attached property.
-        /// </summary>
+        /// <summary>Sets the AutoStart attached property.</summary>
         /// <param name="image">The Image control.</param>
-        /// <param name="value">Whether to start animation automatically.</param>
-        public static void SetAutoStart(Image image, bool value)
-        {
-            if (image == null)
-            {
-                throw new ArgumentNullException(nameof(image));
-            }
+        /// <param name="value">The value to set.</param>
+        public static void SetAutoStart(Image image, bool value) => Set(image, AutoStartProperty, value);
 
-            image.SetValue(AutoStartProperty, value);
-        }
-
-        /// <summary>
-        /// Gets the value of the CacheFramesInMemory attached property.
-        /// </summary>
+        /// <summary>Gets the CacheFramesInMemory attached property.</summary>
         /// <param name="image">The Image control.</param>
-        /// <returns>Whether frames are cached in memory.</returns>
-        public static bool GetCacheFramesInMemory(Image image)
-        {
-            if (image == null)
-            {
-                throw new ArgumentNullException(nameof(image));
-            }
+        /// <returns>The property value.</returns>
+        public static bool GetCacheFramesInMemory(Image image) => Get(image, CacheFramesInMemoryProperty);
 
-            return image.GetValue(CacheFramesInMemoryProperty);
-        }
-
-        /// <summary>
-        /// Sets the value of the CacheFramesInMemory attached property.
-        /// </summary>
+        /// <summary>Sets the CacheFramesInMemory attached property.</summary>
         /// <param name="image">The Image control.</param>
-        /// <param name="value">Whether to cache decoded frames.</param>
-        public static void SetCacheFramesInMemory(Image image, bool value)
-        {
-            if (image == null)
-            {
-                throw new ArgumentNullException(nameof(image));
-            }
+        /// <param name="value">The value to set.</param>
+        public static void SetCacheFramesInMemory(Image image, bool value) => Set(image, CacheFramesInMemoryProperty, value);
 
-            image.SetValue(CacheFramesInMemoryProperty, value);
-        }
-
-        /// <summary>
-        /// Gets the value of the SourceStream attached property.
-        /// </summary>
+        /// <summary>Gets the SourceStream attached property.</summary>
         /// <param name="image">The Image control.</param>
-        /// <returns>The source stream value.</returns>
-        public static System.IO.Stream? GetSourceStream(Image image)
-        {
-            if (image == null)
-            {
-                throw new ArgumentNullException(nameof(image));
-            }
+        /// <returns>The property value.</returns>
+        public static System.IO.Stream? GetSourceStream(Image image) => Get(image, SourceStreamProperty);
 
-            return image.GetValue(SourceStreamProperty);
-        }
-
-        /// <summary>
-        /// Sets the value of the SourceStream attached property.
-        /// </summary>
+        /// <summary>Sets the SourceStream attached property.</summary>
         /// <param name="image">The Image control.</param>
-        /// <param name="value">The source stream to set.</param>
-        public static void SetSourceStream(Image image, System.IO.Stream? value)
-        {
-            if (image == null)
-            {
-                throw new ArgumentNullException(nameof(image));
-            }
+        /// <param name="value">The value to set.</param>
+        public static void SetSourceStream(Image image, System.IO.Stream? value) => Set(image, SourceStreamProperty, value);
 
-            image.SetValue(SourceStreamProperty, value);
-        }
+        private static T Get<T>(Image image, AttachedProperty<T> property) =>
+            (image ?? throw new ArgumentNullException(nameof(image))).GetValue(property);
+
+        private static void Set<T>(Image image, AttachedProperty<T> property, T value) =>
+            (image ?? throw new ArgumentNullException(nameof(image))).SetValue(property, value);
 
         // =============================================
         // Private Implementation
@@ -360,48 +206,22 @@ namespace GifBolt.Avalonia
         /// </remarks>
         /// <param name="image">The Image control to query.</param>
         /// <returns>The GifAnimationController managing this image, or null if none is attached.</returns>
-        public static GifAnimationController? GetAnimationController(Image image)
-        {
-            return image.GetValue(_animationControllerProperty);
-        }
+        public static GifAnimationController? GetAnimationController(Image image) => image.GetValue(_animationControllerProperty);
 
-        private static void SetAnimationController(Image image, GifAnimationController? value)
-        {
-            image.SetValue(_animationControllerProperty, value);
-        }
+        private static void SetAnimationController(Image image, GifAnimationController? value) => image.SetValue(_animationControllerProperty, value);
 
         /// <summary>
         /// Handles changes to the SourceUri property.
         /// </summary>
         private static void OnSourceUriChanged(Image image, AvaloniaPropertyChangedEventArgs e)
         {
-            if (image == null)
-            {
-                return;
-            }
-
             RetireController(image);
 
-            // Null source = stop animation
-            if (e.NewValue == null)
+            // A null or unresolvable source just stops the animation.
+            if (e.NewValue is string sourceUri && GifBehavior.ResolveFilePath(sourceUri) is string resolvedPath)
             {
-                return;
+                StartController(image, sourceUri, (onLoaded, onError) => new GifAnimationController(image, resolvedPath, onLoaded, onError));
             }
-
-            var sourceUri = e.NewValue as string;
-            if (string.IsNullOrWhiteSpace(sourceUri))
-            {
-                return;
-            }
-
-            // Resolve the source path
-            string? resolvedPath = GifBehavior.ResolveFilePath(sourceUri);
-            if (string.IsNullOrWhiteSpace(resolvedPath))
-            {
-                return;
-            }
-
-            StartController(image, sourceUri!, (onLoaded, onError) => new GifAnimationController(image, resolvedPath!, onLoaded, onError));
         }
 
         /// <summary>
@@ -409,11 +229,6 @@ namespace GifBolt.Avalonia
         /// </summary>
         private static void OnRepeatBehaviorChanged(Image image, AvaloniaPropertyChangedEventArgs e)
         {
-            if (image == null)
-            {
-                return;
-            }
-
             var controller = GetAnimationController(image);
             if (controller is not null && e.NewValue is string repeatBehavior)
             {
@@ -426,11 +241,6 @@ namespace GifBolt.Avalonia
         /// </summary>
         private static void OnScalingFilterChanged(Image image, AvaloniaPropertyChangedEventArgs e)
         {
-            if (image == null)
-            {
-                return;
-            }
-
             var controller = GetAnimationController(image);
             if (controller is not null && e.NewValue is ScalingFilter filter)
             {
@@ -443,21 +253,9 @@ namespace GifBolt.Avalonia
         /// </summary>
         private static void OnSourceStreamChanged(Image image, AvaloniaPropertyChangedEventArgs e)
         {
-            if (image == null)
-            {
-                return;
-            }
-
             RetireController(image);
 
-            // Null source = stop animation
-            if (e.NewValue == null)
-            {
-                return;
-            }
-
-            var sourceStream = e.NewValue as System.IO.Stream;
-            if (sourceStream == null)
+            if (e.NewValue is not System.IO.Stream sourceStream)
             {
                 return;
             }
@@ -465,10 +263,7 @@ namespace GifBolt.Avalonia
             byte[] bytes;
             try
             {
-                using var memory = new System.IO.MemoryStream();
-                sourceStream.Seek(0, System.IO.SeekOrigin.Begin);
-                sourceStream.CopyTo(memory);
-                bytes = memory.ToArray();
+                bytes = GifBehavior.ReadAll(sourceStream);
             }
             catch (Exception ex)
             {
@@ -527,11 +322,6 @@ namespace GifBolt.Avalonia
         /// </summary>
         private static void OnAutoStartChanged(Image image, AvaloniaPropertyChangedEventArgs e)
         {
-            if (image == null)
-            {
-                return;
-            }
-
             var controller = GetAnimationController(image);
             if (controller is not null && e.NewValue is bool autoStart)
             {

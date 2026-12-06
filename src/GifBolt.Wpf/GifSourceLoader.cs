@@ -8,6 +8,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
 using System.Windows;
+using GifBolt;
 
 namespace GifBolt.Wpf
 {
@@ -48,23 +49,6 @@ namespace GifBolt.Wpf
             }
         }
 
-        /// <summary>Reads a stream completely, from its start when it can seek.</summary>
-        /// <param name="stream">The stream.</param>
-        /// <returns>The bytes.</returns>
-        internal static byte[] ReadAll(Stream stream)
-        {
-            if (stream.CanSeek)
-            {
-                stream.Seek(0, SeekOrigin.Begin);
-            }
-
-            using (var memory = new MemoryStream())
-            {
-                stream.CopyTo(memory);
-                return memory.ToArray();
-            }
-        }
-
         /// <summary>Tells whether data starts with the GIF signature.</summary>
         /// <param name="header">At least the first 3 bytes.</param>
         /// <returns>true for GIF data.</returns>
@@ -80,7 +64,7 @@ namespace GifBolt.Wpf
 
             using (info.Stream)
             {
-                return ReadAll(info.Stream);
+                return GifBehavior.ReadAll(info.Stream);
             }
         }
 
