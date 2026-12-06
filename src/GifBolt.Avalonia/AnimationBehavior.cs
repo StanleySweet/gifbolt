@@ -402,7 +402,7 @@ namespace GifBolt.Avalonia
             }
 
             // Resolve the source path
-            string? resolvedPath = ResolveSourceUri(sourceUri);
+            string? resolvedPath = GifBehavior.ResolveFilePath(sourceUri);
             if (string.IsNullOrWhiteSpace(resolvedPath))
             {
                 return;
@@ -425,27 +425,7 @@ namespace GifBolt.Avalonia
                         return;
                     }
 
-                    // Apply scaling filter
-                    current.SetScalingFilter(scalingFilter);
-
-                    // Apply repeat behavior
-                    if (!string.IsNullOrWhiteSpace(repeatBehavior))
-                    {
-                        current.SetRepeatBehavior(repeatBehavior);
-                    }
-
-                    // Auto-start if enabled
-                    if (autoStart)
-                    {
-                        try
-                        {
-                            current.Play();
-                        }
-                        catch
-                        {
-                            // Suppress errors during autostart
-                        }
-                    }
+                    GifBehavior.ApplyLoaded(current, repeatBehavior, scalingFilter, autoStart);
                 },
                 onError: (ex) =>
                 {
@@ -558,23 +538,7 @@ namespace GifBolt.Avalonia
                                 return;
                             }
 
-                            current.SetScalingFilter(scalingFilter);
-                            if (!string.IsNullOrWhiteSpace(repeatBehavior))
-                            {
-                                current.SetRepeatBehavior(repeatBehavior);
-                            }
-
-                            if (autoStart)
-                            {
-                                try
-                                {
-                                    current.Play();
-                                }
-                                catch
-                                {
-                                    // Suppress errors
-                                }
-                            }
+                            GifBehavior.ApplyLoaded(current, repeatBehavior, scalingFilter, autoStart);
 
                             // Clean up temp file after a delay (allow time for reading)
                             System.Threading.Tasks.Task.Delay(5000).ContinueWith(_ =>
@@ -661,40 +625,6 @@ namespace GifBolt.Avalonia
                 controller.Dispose();
                 SetAnimationController(image, null);
             }
-        }
-
-        /// <summary>
-        /// Resolves a source URI to an absolute file path.
-        /// </summary>
-        private static string? ResolveSourceUri(string sourceUri)
-        {
-            if (string.IsNullOrWhiteSpace(sourceUri))
-            {
-                return null;
-            }
-
-            // Already a rooted path
-            if (System.IO.Path.IsPathRooted(sourceUri))
-            {
-                return sourceUri;
-            }
-
-            // Try relative to application directory
-            var appDir = AppDomain.CurrentDomain.BaseDirectory;
-            var fullPath = System.IO.Path.Combine(appDir, sourceUri);
-            if (System.IO.File.Exists(fullPath))
-            {
-                return fullPath;
-            }
-
-            // Try as-is (might be a relative path that works)
-            if (System.IO.File.Exists(sourceUri))
-            {
-                return sourceUri;
-            }
-
-            // Could not resolve
-            return null;
         }
     }
 }

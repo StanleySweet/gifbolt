@@ -362,24 +362,8 @@ namespace GifBolt.Wpf
                     return;
                 }
 
-                // Apply repeat behavior
-                if (!string.IsNullOrWhiteSpace(repeatBehavior))
-                {
-                    current.SetRepeatBehavior(repeatBehavior);
-                }
-
-                // Apply scaling filter
-                current.SetScalingFilter(scalingFilter);
-
                 // Auto-start (default for XamlAnimatedGif compatibility)
-                try
-                {
-                    current.Play();
-                }
-                catch
-                {
-                    // Suppress errors during autostart
-                }
+                GifBehavior.ApplyLoaded(current, repeatBehavior, scalingFilter, autoStart: true);
             }
 
             void OnControllerError(Exception ex)

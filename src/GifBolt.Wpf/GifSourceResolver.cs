@@ -53,7 +53,7 @@ namespace GifBolt.Wpf
                 return TryLoadPackUriBytes(source, out bytes);
             }
 
-            path = source;
+            path = GifBehavior.ResolveFilePath(source) ?? source;
             return true;
         }
 

@@ -41,6 +41,8 @@ namespace GifBolt.Specs
     {
         private TestController _controller = new TestController();
 
+        internal GifAnimationControllerBase Controller => this._controller;
+
         [AfterScenario]
         public void Cleanup() => this._controller.Dispose();
 
