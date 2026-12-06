@@ -963,32 +963,64 @@ inline float Overlap(uint32_t i, double a, double b)
 
 /// Writes the area average of the source rows into the target rectangle [tx0, tx1) x [ty0, ty1)
 /// of a canvas scaled from srcW x srcH to dstW x dstH. source is straight RGBA.
+///
+/// Per target row the covered source rows are premultiplied and summed (weighted by how much of the
+/// row falls in the target row) into one row of column sums; the columns are then reduced with
+/// weights computed once per call. So a source pixel costs one conversion and one multiply-add, and
+/// only the target pixels do the horizontal work.
 void AreaAverageRegion(const uint32_t* source, uint32_t srcW, uint32_t srcH, uint32_t dstW,
                        uint32_t dstH, uint32_t tx0, uint32_t ty0, uint32_t tx1, uint32_t ty1,
                        uint8_t* target)
 {
+    struct Span
+    {
+        uint32_t first;   // first source column, relative to sx0
+        uint32_t count;   // source columns
+        uint32_t weight;  // index of the first weight
+    };
+
     const double fx = static_cast<double>(srcW) / dstW;
     const double fy = static_cast<double>(srcH) / dstH;
     const uint32_t rw = tx1 - tx0;
     const uint32_t sx0 = static_cast<uint32_t>(std::floor(tx0 * fx));
     const uint32_t sx1 = std::min(srcW, static_cast<uint32_t>(std::ceil(tx1 * fx)));
+    const size_t columns = sx1 - sx0;
 
     // Per-thread scratch, grown once: a decode allocates nothing after the first frame.
     thread_local std::vector<uint8_t> srcRow;
-    thread_local std::vector<float> rowSum;
-    thread_local std::vector<float> acc;
-    srcRow.resize(static_cast<size_t>(sx1 - sx0) * 4);
-    rowSum.resize(static_cast<size_t>(rw) * 4);
-    acc.resize(static_cast<size_t>(rw) * 4);
+    thread_local std::vector<float> colSum;
+    thread_local std::vector<Span> spans;
+    thread_local std::vector<float> weights;
+    srcRow.resize(columns * 4);
+    colSum.resize(columns * 4);
+    spans.resize(rw);
+    weights.clear();
 
+    // The horizontal weights carry the normalisation: the sum of every target pixel's weights times
+    // the sum of its row weights is fx * fy.
     const float norm = static_cast<float>(1.0 / (fx * fy));
+    for (uint32_t tx = tx0; tx < tx1; ++tx)
+    {
+        const double xa = tx * fx;
+        const double xb = std::min(static_cast<double>(srcW), (tx + 1) * fx);
+        const uint32_t i0 = static_cast<uint32_t>(std::floor(xa));
+        const uint32_t i1 = std::min(srcW, static_cast<uint32_t>(std::ceil(xb)));
+        spans[tx - tx0] = {i0 - sx0, i1 - i0, static_cast<uint32_t>(weights.size())};
+        for (uint32_t i = i0; i < i1; ++i)
+        {
+            weights.push_back(Overlap(i, xa, xb) * norm);
+        }
+    }
+
+    const size_t sumCount = columns * 4;
     for (uint32_t ty = ty0; ty < ty1; ++ty)
     {
         const double ya = ty * fy;
         const double yb = std::min(static_cast<double>(srcH), (ty + 1) * fy);
         const uint32_t sy0 = static_cast<uint32_t>(std::floor(ya));
         const uint32_t sy1 = std::min(srcH, static_cast<uint32_t>(std::ceil(yb)));
-        std::fill(acc.begin(), acc.end(), 0.0f);
+        std::fill(colSum.begin(), colSum.end(), 0.0f);
+        float* sum = colSum.data();
         for (uint32_t sy = sy0; sy < sy1; ++sy)
         {
             const float wy = Overlap(sy, ya, yb);
@@ -998,34 +1030,32 @@ void AreaAverageRegion(const uint32_t* source, uint32_t srcW, uint32_t srcH, uin
             }
             Renderer::PixelFormats::ConvertRGBAToBGRAPremultipliedChunk(
                 reinterpret_cast<const uint8_t*>(source + static_cast<size_t>(sy) * srcW + sx0),
-                srcRow.data(), 0, sx1 - sx0);
-            for (uint32_t tx = tx0; tx < tx1; ++tx)
+                srcRow.data(), 0, columns);
+            const uint8_t* row = srcRow.data();
+            for (size_t k = 0; k < sumCount; ++k)
             {
-                const double xa = tx * fx;
-                const double xb = std::min(static_cast<double>(srcW), (tx + 1) * fx);
-                const uint32_t i0 = static_cast<uint32_t>(std::floor(xa));
-                const uint32_t i1 = std::min(srcW, static_cast<uint32_t>(std::ceil(xb)));
-                float b = 0, g = 0, r = 0, a = 0;
-                for (uint32_t i = i0; i < i1; ++i)
-                {
-                    const float w = Overlap(i, xa, xb);
-                    const uint8_t* p = &srcRow[static_cast<size_t>(i - sx0) * 4];
-                    b += w * p[0];
-                    g += w * p[1];
-                    r += w * p[2];
-                    a += w * p[3];
-                }
-                float* out = &acc[static_cast<size_t>(tx - tx0) * 4];
-                out[0] += wy * b;
-                out[1] += wy * g;
-                out[2] += wy * r;
-                out[3] += wy * a;
+                sum[k] += wy * row[k];
             }
         }
+
         uint8_t* dst = target + static_cast<size_t>(ty - ty0) * rw * 4;
-        for (size_t k = 0; k < static_cast<size_t>(rw) * 4; ++k)
+        for (uint32_t t = 0; t < rw; ++t)
         {
-            dst[k] = static_cast<uint8_t>(std::min(255.0f, acc[k] * norm + 0.5f));
+            const Span span = spans[t];
+            const float* w = &weights[span.weight];
+            const float* column = sum + static_cast<size_t>(span.first) * 4;
+            float b = 0.0f, g = 0.0f, r = 0.0f, a = 0.0f;
+            for (uint32_t i = 0; i < span.count; ++i, column += 4)
+            {
+                b += w[i] * column[0];
+                g += w[i] * column[1];
+                r += w[i] * column[2];
+                a += w[i] * column[3];
+            }
+            dst[t * 4 + 0] = static_cast<uint8_t>(std::min(255.0f, b + 0.5f));
+            dst[t * 4 + 1] = static_cast<uint8_t>(std::min(255.0f, g + 0.5f));
+            dst[t * 4 + 2] = static_cast<uint8_t>(std::min(255.0f, r + 0.5f));
+            dst[t * 4 + 3] = static_cast<uint8_t>(std::min(255.0f, a + 0.5f));
         }
     }
 }
