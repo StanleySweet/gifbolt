@@ -136,7 +136,7 @@ jobs:
 
           # Pack GifBolt.Wpf (depends on GifBolt.Core)
           cd src/GifBolt.Wpf
-          dotnet pack -c Release -o ../../nupkg /p:Version=$VERSION
+          dotnet pack -c Release -o ../../nupkg /p:Version=$VERSION /p:EnableWindowsTargeting=true
           cd ../../
 
       - name: Upload NuGet packages artifact
