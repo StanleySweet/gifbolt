@@ -85,3 +85,5 @@ tests/GifBolt.Specs/bin/
 tests/GifBolt.Specs/obj/
 TestResults/
 *.feature.cs
+benchmarks/**/obj/
+benchmarks/**/bin/
