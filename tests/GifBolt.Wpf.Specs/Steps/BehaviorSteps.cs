@@ -183,7 +183,7 @@ namespace GifBolt.Wpf.Specs
             bool ok = Ui.WaitFor(() => Array.IndexOf(this._events.ToArray(), name) >= 0);
             if (!ok)
             {
-                Console.WriteLine($"[diag] waiting for {name}; events=[{string.Join(",", this._events)}] error={this._lastError}");
+                throw new Xunit.Sdk.XunitException($"waiting for {name}; events=[{string.Join(",", this._events)}] error={this._lastError}");
             }
 
             return ok;
