@@ -84,6 +84,45 @@ void ResampleKernel(const uint8_t* source, uint32_t sourceWidth, uint32_t source
     }
 }
 
+/// Rectangle, timing and disposal of one GIF frame, read from its image descriptor and Graphics Control Extension.
+struct FrameInfo
+{
+    uint32_t width = 0;
+    uint32_t height = 0;
+    uint32_t offsetX = 0;
+    uint32_t offsetY = 0;
+    uint32_t delayMs = 10;  ///< GIF standard minimum when no extension is present
+    DisposalMethod disposal = DisposalMethod::None;
+    int32_t transparentIndex = -1;
+};
+
+FrameInfo ReadFrameInfo(const SavedImage& image, uint32_t minDelayMs)
+{
+    FrameInfo info;
+    info.width = static_cast<uint32_t>(image.ImageDesc.Width);
+    info.height = static_cast<uint32_t>(image.ImageDesc.Height);
+    info.offsetX = static_cast<uint32_t>(image.ImageDesc.Left);
+    info.offsetY = static_cast<uint32_t>(image.ImageDesc.Top);
+    for (int i = 0; i < image.ExtensionBlockCount; ++i)
+    {
+        const ExtensionBlock& ext = image.ExtensionBlocks[i];
+        if (ext.Function == GRAPHICS_EXT_FUNC_CODE && ext.ByteCount >= 4)
+        {
+            // Packed field: bits 2-4 = disposal method, bit 0 = transparent color flag
+            const uint8_t packed = ext.Bytes[0];
+            info.disposal = static_cast<DisposalMethod>((packed >> 2) & 0x07);
+            const int delay = (ext.Bytes[2] << 8) | ext.Bytes[1];
+            info.delayMs = static_cast<uint32_t>(std::max(delay * 10, static_cast<int>(minDelayMs)));
+            if (packed & 0x01)
+            {
+                info.transparentIndex = ext.Bytes[3];
+            }
+            break;
+        }
+    }
+    return info;
+}
+
 struct MemoryBufferContext
 {
     const uint8_t* data = nullptr;
@@ -236,10 +275,8 @@ class GifDecoder::Impl
     void ComposeUpTo(uint32_t frameIndex);  ///< Bring _canvas to frameIndex; caller holds _decodeMutex
     void ResetComposition();  ///< Blank _canvas and disposal state; caller holds _decodeMutex
     void DecodeFrame(GifFileType* gif, uint32_t frameIndex);
-    void ApplyColorMap(const GifByteType* raster, const ColorMapObject* colorMap,
-                       std::vector<uint32_t>& pixels, int width, int height,
-                       int transparentIndex = -1);
-    void ComposeFrame(const GifFrame& frame, std::vector<uint32_t>& canvas);
+    void ComposeFrame(const SavedImage& image, const FrameInfo& info, const ColorMapObject* colorMap,
+                      std::vector<uint32_t>& canvas);
 
     /// \brief Retrieve a frame from cache, loading if necessary.
     /// Uses LRU eviction to maintain memory bounds.
@@ -594,21 +631,7 @@ std::shared_ptr<const GifFrame> GifDecoder::Impl::GetOrDecodeFrame(uint32_t fram
         newFrame.transparentIndex = -1;
         newFrame.disposal = DisposalMethod::None;
 
-        // Get the actual frame delay from the GIF extension data
-        newFrame.delayMs = 10;  // Default fallback: 10ms (GIF standard minimum)
-        if (image->ExtensionBlockCount > 0)
-        {
-            for (int i = 0; i < image->ExtensionBlockCount; ++i)
-            {
-                if (image->ExtensionBlocks[i].Function == GRAPHICS_EXT_FUNC_CODE &&
-                    image->ExtensionBlocks[i].ByteCount >= 4)
-                {
-                    int delay = (image->ExtensionBlocks[i].Bytes[2] << 8) | image->ExtensionBlocks[i].Bytes[1];
-                    newFrame.delayMs = std::max(delay * 10, static_cast<int>(this->_minFrameDelayMs));
-                    break;
-                }
-            }
-        }
+        newFrame.delayMs = ReadFrameInfo(*image, this->_minFrameDelayMs).delayMs;
 
         // _canvas is reused across frame compositions, so the cached frame gets its own copy
         newFrame.pixels = std::vector<uint32_t>(this->_canvas.begin(), this->_canvas.end());
@@ -631,83 +654,16 @@ std::shared_ptr<const GifFrame> GifDecoder::Impl::GetOrDecodeFrame(uint32_t fram
 
 void GifDecoder::Impl::DecodeFrame(GifFileType* gif, uint32_t frameIndex)
 {
-    SavedImage* image = &gif->SavedImages[frameIndex];
-    GifImageDesc* desc = &image->ImageDesc;
+    const SavedImage& image = gif->SavedImages[frameIndex];
+    const FrameInfo info = ReadFrameInfo(image, this->_minFrameDelayMs);
+    const ColorMapObject* colorMap = image.ImageDesc.ColorMap ? image.ImageDesc.ColorMap : gif->SColorMap;
 
-    GifFrame frame;
-    frame.width = desc->Width;
-    frame.height = desc->Height;
-    frame.offsetX = desc->Left;
-    frame.offsetY = desc->Top;
-    frame.delayMs = 10;  // Default delay: 10ms (GIF standard minimum)
-    frame.disposal = DisposalMethod::None;
-    frame.transparentIndex = -1;  // No transparency by default
-
-    // Get delay, disposal method, and transparency info from graphics control extension
-    for (int i = 0; i < image->ExtensionBlockCount; ++i)
-    {
-        ExtensionBlock* ext = &image->ExtensionBlocks[i];
-        if (ext->Function == GRAPHICS_EXT_FUNC_CODE && ext->ByteCount >= 4)
-        {
-            // Packed field: bits 2-4 = disposal method, bit 0 = transparent color flag
-            uint8_t packed = ext->Bytes[0];
-            frame.disposal = static_cast<DisposalMethod>((packed >> 2) & 0x07);
-
-            int delay = (ext->Bytes[2] << 8) | ext->Bytes[1];
-            frame.delayMs =
-                std::max(delay * 10, static_cast<int>(_minFrameDelayMs));  // Minimum configurable
-
-            // Check transparency flag (bit 0 of packed field)
-            if (packed & 0x01)
-            {
-                frame.transparentIndex = ext->Bytes[3];
-            }
-            break;
-        }
-    }
-
-    // Decode pixel data
-    ColorMapObject* colorMap = desc->ColorMap ? desc->ColorMap : gif->SColorMap;
-    const size_t pixelCount = desc->Width * desc->Height;
-    frame.pixels.reserve(pixelCount);  // Pre-allocate to avoid reallocation
-    frame.pixels.resize(pixelCount);
-
-    ApplyColorMap(image->RasterBits, colorMap, frame.pixels, desc->Width, desc->Height,
-                  frame.transparentIndex);
-
-    // Compose frame onto canvas for this frame
-    ComposeFrame(frame, _canvas);
-
-    // The composed result lives in _canvas; GetOrDecodeFrame copies it into the cache.
+    // The raster is painted straight onto the canvas; the GifBolt frame cache copies the result.
+    this->ComposeFrame(image, info, colorMap, this->_canvas);
 }
 
-void GifDecoder::Impl::ApplyColorMap(const GifByteType* raster, const ColorMapObject* colorMap,
-                                     std::vector<uint32_t>& pixels, int width, int height,
-                                     int transparentIndex)
-{
-    for (int i = 0; i < width * height; ++i)
-    {
-        int colorIndex = raster[i];
-
-        // Check if this pixel is transparent
-        if (transparentIndex >= 0 && colorIndex == transparentIndex)
-        {
-            pixels[i] = 0x00000000;  // Fully transparent
-        }
-        else if (colorMap && colorIndex < colorMap->ColorCount)
-        {
-            const GifColorType& color = colorMap->Colors[colorIndex];
-            // Convert to RGBA32 format: 0xAABBGGRR (little-endian ABGR in memory = RGBA)
-            pixels[i] = 0xFF000000 | (color.Blue << 16) | (color.Green << 8) | color.Red;
-        }
-        else
-        {
-            pixels[i] = 0xFF000000;  // Opaque black
-        }
-    }
-}
-
-void GifDecoder::Impl::ComposeFrame(const GifFrame& frame, std::vector<uint32_t>& canvas)
+void GifDecoder::Impl::ComposeFrame(const SavedImage& image, const FrameInfo& frame,
+                                    const ColorMapObject* colorMap, std::vector<uint32_t>& canvas)
 {
     // Handle disposal method from previous frame BEFORE compositing new frame
     if (_previousDisposal == DisposalMethod::RestoreBackground)
@@ -749,31 +705,47 @@ void GifDecoder::Impl::ComposeFrame(const GifFrame& frame, std::vector<uint32_t>
         _previousCanvas = canvas;
     }
 
-    // Composite current frame onto canvas
-    for (uint32_t y = 0; y < frame.height; ++y)
+    // Composite current frame onto canvas. Palette entries are opaque (alpha 255); the transparent
+    // index and anything outside the canvas leave the canvas as it is.
+    uint32_t palette[256];
+    for (uint32_t i = 0; i < 256; ++i)
     {
-        for (uint32_t x = 0; x < frame.width; ++x)
+        if (colorMap && static_cast<int>(i) < colorMap->ColorCount)
         {
-            uint32_t canvasX = frame.offsetX + x;
-            uint32_t canvasY = frame.offsetY + y;
+            const GifColorType& color = colorMap->Colors[i];
+            // RGBA32 format: 0xAABBGGRR (little-endian ABGR in memory = RGBA)
+            palette[i] = 0xFF000000u | (static_cast<uint32_t>(color.Blue) << 16) |
+                         (static_cast<uint32_t>(color.Green) << 8) | color.Red;
+        }
+        else
+        {
+            palette[i] = 0xFF000000u;  // Opaque black
+        }
+    }
 
-            if (canvasX >= _width || canvasY >= _height)
+    const GifByteType* raster = image.RasterBits;
+    const uint32_t columns = frame.offsetX < _width ? std::min(frame.width, _width - frame.offsetX) : 0;
+    for (uint32_t y = 0; y < frame.height && frame.offsetY + y < _height && columns > 0; ++y)
+    {
+        const GifByteType* row = raster + static_cast<size_t>(y) * frame.width;
+        uint32_t* target = canvas.data() + static_cast<size_t>(frame.offsetY + y) * _width + frame.offsetX;
+        if (frame.transparentIndex < 0)
+        {
+            for (uint32_t x = 0; x < columns; ++x)
             {
-                continue;
+                target[x] = palette[row[x]];
             }
-
-            uint32_t srcPixel = frame.pixels[y * frame.width + x];
-            uint32_t alpha = (srcPixel >> 24) & 0xFF;
-
-            // Skip fully transparent pixels - don't overwrite canvas
-            if (alpha == 0)
+        }
+        else
+        {
+            const GifByteType transparent = static_cast<GifByteType>(frame.transparentIndex);
+            for (uint32_t x = 0; x < columns; ++x)
             {
-                continue;
+                if (row[x] != transparent)
+                {
+                    target[x] = palette[row[x]];
+                }
             }
-
-            // Write pixel to canvas
-            uint32_t canvasIndex = canvasY * _width + canvasX;
-            canvas[canvasIndex] = srcPixel;
         }
     }
 
@@ -960,6 +932,113 @@ const uint8_t* GifDecoder::GetFramePixelsBGRA32Premultiplied(uint32_t index)
         sourceRGBA, _pImpl->_bgraPremultipliedCache.data(), pixelCount);
 
     return _pImpl->_bgraPremultipliedCache.data();
+}
+
+uint32_t GifDecoder::GetFrameDelayMs(uint32_t index) const
+{
+    _pImpl->WaitForSlurp();
+    if (_pImpl->_slurpFailed || !_pImpl->_gif || index >= _pImpl->_frameCount)
+    {
+        return 0;
+    }
+    return ReadFrameInfo(_pImpl->_gif->SavedImages[index], _pImpl->_minFrameDelayMs).delayMs;
+}
+
+bool GifDecoder::ReadFrameBGRA32Premultiplied(uint32_t index, int32_t basis, FrameRegion& region,
+                                              const std::function<uint8_t*(size_t)>& allocate)
+{
+    _pImpl->WaitForSlurp();
+    Impl& impl = *_pImpl;
+    if (impl._slurpFailed || !impl._gif || index >= impl._frameCount)
+    {
+        return false;
+    }
+
+    std::lock_guard<std::mutex> lock(impl._decodeMutex);
+
+    // A cached frame is used as it is; otherwise the canvas is brought to the frame.
+    std::shared_ptr<const GifFrame> cached;
+    for (size_t i = 0; i < impl._cachedFrameIndices.size(); ++i)
+    {
+        if (impl._cachedFrameIndices[i] == index)
+        {
+            cached = impl._frameCache[i];
+            break;
+        }
+    }
+    const uint32_t* source = nullptr;
+    if (cached)
+    {
+        if (cached->pixels.size() != static_cast<size_t>(impl._width) * impl._height)
+        {
+            return false;
+        }
+        source = cached->pixels.data();
+    }
+    else
+    {
+        impl.ComposeUpTo(index);
+        source = impl._canvas.data();
+    }
+
+    // Region: the whole canvas, or what the step from frame index - 1 to this frame touched.
+    uint32_t left = 0;
+    uint32_t top = 0;
+    uint32_t right = impl._width;
+    uint32_t bottom = impl._height;
+    int32_t usedBasis = -1;
+    if (basis >= 0 && index > 0 && static_cast<uint32_t>(basis) == index - 1)
+    {
+        const FrameInfo previous = ReadFrameInfo(impl._gif->SavedImages[index - 1], impl._minFrameDelayMs);
+        const FrameInfo current = ReadFrameInfo(impl._gif->SavedImages[index], impl._minFrameDelayMs);
+        // RestorePrevious puts back a whole earlier canvas: no small region then.
+        if (previous.disposal != DisposalMethod::RestorePrevious)
+        {
+            uint32_t l = current.offsetX;
+            uint32_t t = current.offsetY;
+            uint32_t r = current.offsetX + current.width;
+            uint32_t b = current.offsetY + current.height;
+            if (previous.disposal == DisposalMethod::RestoreBackground)
+            {
+                l = std::min(l, previous.offsetX);
+                t = std::min(t, previous.offsetY);
+                r = std::max(r, previous.offsetX + previous.width);
+                b = std::max(b, previous.offsetY + previous.height);
+            }
+            r = std::min(r, impl._width);
+            b = std::min(b, impl._height);
+            if (l < r && t < b)
+            {
+                left = l;
+                top = t;
+                right = r;
+                bottom = b;
+                usedBasis = basis;
+            }
+        }
+    }
+
+    region.x = left;
+    region.y = top;
+    region.width = right - left;
+    region.height = bottom - top;
+    region.basis = usedBasis;
+    const size_t rowBytes = static_cast<size_t>(region.width) * 4;
+    uint8_t* target = allocate(rowBytes * region.height);
+    if (target == nullptr)
+    {
+        return false;
+    }
+
+    // One thread: a frame is small next to what starting threads costs every frame, and several
+    // images decode at once.
+    for (uint32_t y = 0; y < region.height; ++y)
+    {
+        const uint32_t* row = source + static_cast<size_t>(top + y) * impl._width + left;
+        Renderer::PixelFormats::ConvertRGBAToBGRAPremultipliedChunk(
+            reinterpret_cast<const uint8_t*>(row), target + y * rowBytes, 0, region.width);
+    }
+    return true;
 }
 
 const uint8_t* GifDecoder::GetFramePixelsBGRA32PremultipliedScaled(

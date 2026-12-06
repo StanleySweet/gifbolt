@@ -414,6 +414,52 @@ public sealed class GifPlayer : IDisposable
             && buffer.IsValid && buffer.SizeInBytes > 0;
     }
 
+    /// <summary>
+    /// Decodes a frame like <see cref="TryGetFrameBuffer"/>; without a scaling filter and when <paramref name="basis"/>
+    /// is the previous frame, only the part that changed since that frame is returned.
+    /// </summary>
+    /// <param name="frameIndex">The frame to decode.</param>
+    /// <param name="displayWidth">The target width; below 10 the native size is used.</param>
+    /// <param name="displayHeight">The target height; below 10 the native size is used.</param>
+    /// <param name="filter">The scaling filter; <see cref="ScalingFilter.None"/> keeps the native size.</param>
+    /// <param name="basis">The frame the caller's bitmap shows now, -1 when unknown or not to be patched.</param>
+    /// <param name="region">The part of the frame the pixels cover.</param>
+    /// <param name="buffer">The native pixel buffer (rows of the region, no padding); the caller disposes it.</param>
+    /// <returns>True when a non-empty buffer was produced.</returns>
+    internal bool TryGetFrameRegion(int frameIndex, int displayWidth, int displayHeight, ScalingFilter filter, int basis, out FrameRegion region, out PixelBuffer buffer)
+    {
+        if (filter != ScalingFilter.None || this._decoder == null || frameIndex < 0 || frameIndex >= this.FrameCount)
+        {
+            bool ok = this.TryGetFrameBuffer(frameIndex, displayWidth, displayHeight, filter, out int width, out int height, out buffer);
+            region = new FrameRegion(0, 0, width, height, -1);
+            return ok;
+        }
+
+        buffer = default;
+        region = default;
+        IntPtr handle = IntPtr.Zero;
+        int x = 0, y = 0, w = 0, h = 0, usedBasis = -1, byteCount = 0;
+        int result = 0;
+        lock (this._decoderLock)
+        {
+            if (this._decoder != null)
+            {
+                result = Native.gb_decoder_get_frame_region_bgra32_premultiplied_buffer(
+                    this._decoder, frameIndex, basis, out handle, out x, out y, out w, out h, out usedBasis, out byteCount);
+                this.CacheDelayLocked(frameIndex);
+            }
+        }
+
+        if (result == 0 || handle == IntPtr.Zero || byteCount <= 0)
+        {
+            return false;
+        }
+
+        buffer = new PixelBuffer(handle, byteCount);
+        region = new FrameRegion(x, y, w, h, usedBasis);
+        return true;
+    }
+
     /// <summary>Gets the display duration of the specified frame.</summary>
     /// <param name="frameIndex">The index of the frame.</param>
     /// <returns>The frame delay in milliseconds.</returns>

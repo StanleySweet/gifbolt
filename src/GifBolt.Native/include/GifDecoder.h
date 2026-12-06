@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -58,6 +59,17 @@ struct GifSource
     GifSource(const GifSource&) = delete;
     GifSource& operator=(const GifSource&) = delete;
     ~GifSource();
+};
+
+/// \struct FrameRegion
+/// \brief The rectangle of the canvas a ReadFrameBGRA32Premultiplied call produced pixels for.
+struct FrameRegion
+{
+    uint32_t x = 0;       ///< Left edge in canvas pixels
+    uint32_t y = 0;       ///< Top edge in canvas pixels
+    uint32_t width = 0;   ///< Width in pixels
+    uint32_t height = 0;  ///< Height in pixels
+    int32_t basis = -1;   ///< Frame the region is relative to; -1 when it is the whole canvas
 };
 
 /// \class GifDecoder
@@ -170,6 +182,26 @@ class GifDecoder
     /// \return A pointer to BGRA32 premultiplied pixel data, or nullptr on error.
     ///         The data is cached internally and valid until the next call to this function.
     const uint8_t* GetFramePixelsBGRA32Premultiplied(uint32_t index);
+
+    /// \brief Gets the display duration of a frame without composing it.
+    /// \param index The zero-based index of the frame.
+    /// \return The delay in milliseconds (at least the minimum frame delay), 0 when index is out of
+    /// range.
+    uint32_t GetFrameDelayMs(uint32_t index) const;
+
+    /// \brief Writes the pixels of a frame as BGRA32 premultiplied straight into a caller buffer.
+    /// \param index The zero-based index of the frame.
+    /// \param basis The frame the caller's bitmap shows now, or -1 when unknown. Only when
+    ///        basis == index - 1 can the region shrink to what changed between the two frames; the
+    ///        rest of the bitmap is then already right.
+    /// \param region Receives the canvas rectangle written (the whole canvas unless the above
+    /// holds).
+    /// \param allocate Called once with the byte count (width * height * 4, tightly packed rows);
+    ///        returns the buffer to fill, or nullptr to give up.
+    /// \return true when the buffer was filled.
+    /// \remarks Nothing is added to the frame cache, so no full-frame copy is made.
+    bool ReadFrameBGRA32Premultiplied(uint32_t index, int32_t basis, FrameRegion& region,
+                                      const std::function<uint8_t*(size_t)>& allocate);
 
     /// \brief Gets BGRA pixel data with premultiplied alpha for the specified frame, scaled to
     /// target dimensions.

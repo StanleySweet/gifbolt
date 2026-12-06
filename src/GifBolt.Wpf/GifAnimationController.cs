@@ -21,6 +21,7 @@ namespace GifBolt.Wpf
     internal sealed class GifAnimationController : WpfControllerBase
     {
         private WriteableBitmap? _writeableBitmap;
+        private int _bitmapFrame = -1;  // frame the bitmap shows in full, -1 when unknown
         private byte[]? _initialPixels;
         private int _initialWidth;
         private int _initialHeight;
@@ -83,7 +84,11 @@ namespace GifBolt.Wpf
         }
 
         /// <inheritdoc/>
-        protected override void ReleaseVisuals() => this._writeableBitmap = null;
+        protected override void ReleaseVisuals()
+        {
+            this._writeableBitmap = null;
+            this._bitmapFrame = -1;
+        }
 
         /// <summary>
         /// Sets the scaling filter used when resizing frames.
@@ -145,6 +150,8 @@ namespace GifBolt.Wpf
                         this.Image.Source = this._writeableBitmap;
                     }
 
+                    this._bitmapFrame = -1;
+
                     // Re-render the current frame with the new filter
                     this.RenderFrame(this.Player.CurrentFrame);
                 }
@@ -173,11 +180,14 @@ namespace GifBolt.Wpf
                 return;
             }
 
+            // The frame the bitmap shows in full, so the next frame can be written as only what changed.
+            int shown = this._bitmapFrame;
+            this._bitmapFrame = -1;
             try
             {
                 int bw = this._writeableBitmap.PixelWidth;
                 int bh = this._writeableBitmap.PixelHeight;
-                if (!this.TryGetFrameBuffer(frameIndex, bw, bh, out int outWidth, out int outHeight, out PixelBuffer buffer))
+                if (!this.TryGetFrameRegion(frameIndex, bw, bh, shown, true, out FrameRegion region, out PixelBuffer buffer))
                 {
                     buffer.Dispose();
                     return;
@@ -185,19 +195,33 @@ namespace GifBolt.Wpf
 
                 try
                 {
-                    if (this.IsDisposed || outWidth > bw || outHeight > bh)
+                    if (this.IsDisposed || region.X + region.Width > bw || region.Y + region.Height > bh)
                     {
                         return;
                     }
 
+                    if (region.Basis >= 0)
+                    {
+                        // Only the part that changed since the frame the bitmap shows (marks just that part dirty).
+                        this._writeableBitmap.WritePixels(
+                            new Int32Rect(0, 0, region.Width, region.Height), buffer.DataPointer, buffer.SizeInBytes, region.Width * 4, region.X, region.Y);
+                        this._bitmapFrame = frameIndex;
+                        return;
+                    }
+
                     // A frame that covers the whole bitmap overwrites it; only a smaller one needs the clear.
-                    if (outWidth != bw || outHeight != bh)
+                    bool whole = region.Width == bw && region.Height == bh;
+                    if (!whole)
                     {
                         this.FillTransparent(bw, bh);
                     }
 
                     this._writeableBitmap.WritePixels(
-                        new Int32Rect(0, 0, outWidth, outHeight), buffer.DataPointer, buffer.SizeInBytes, outWidth * 4);
+                        new Int32Rect(0, 0, region.Width, region.Height), buffer.DataPointer, buffer.SizeInBytes, region.Width * 4);
+                    if (whole && this.CurrentScalingFilter == ScalingFilter.None)
+                    {
+                        this._bitmapFrame = frameIndex;
+                    }
                 }
                 finally
                 {

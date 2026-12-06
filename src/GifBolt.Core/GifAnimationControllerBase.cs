@@ -366,8 +366,27 @@ namespace GifBolt
         /// <returns>True when a non-empty buffer was produced.</returns>
         protected bool TryGetFrameBuffer(int frameIndex, int displayWidth, int displayHeight, out int width, out int height, out PixelBuffer buffer)
         {
-            width = 0;
-            height = 0;
+            bool ok = this.TryGetFrameRegion(frameIndex, displayWidth, displayHeight, -1, false, out FrameRegion region, out buffer);
+            width = region.Width;
+            height = region.Height;
+            return ok;
+        }
+
+        /// <summary>
+        /// Like <see cref="TryGetFrameBuffer"/>; with <paramref name="useRegions"/> and no scaling filter, a frame that
+        /// follows <paramref name="basis"/> comes back as only the part that changed, to be written at its position.
+        /// </summary>
+        /// <param name="frameIndex">The frame to decode.</param>
+        /// <param name="displayWidth">The target width; below 10 the native size is used.</param>
+        /// <param name="displayHeight">The target height; below 10 the native size is used.</param>
+        /// <param name="basis">The frame the caller's bitmap shows now, -1 when unknown.</param>
+        /// <param name="useRegions">Whether the caller writes partial frames; false always gives a whole frame.</param>
+        /// <param name="region">The part of the frame the pixels cover (rows are tightly packed).</param>
+        /// <param name="buffer">The native pixel buffer; the caller disposes it.</param>
+        /// <returns>True when a non-empty buffer was produced.</returns>
+        protected bool TryGetFrameRegion(int frameIndex, int displayWidth, int displayHeight, int basis, bool useRegions, out FrameRegion region, out PixelBuffer buffer)
+        {
+            region = default;
             buffer = default;
             GifPlayer? player = this.Player;
             if (player == null)
@@ -376,9 +395,10 @@ namespace GifBolt
             }
 
             ScalingFilter filter = this.CurrentScalingFilter;
+            int wantedBasis = useRegions ? basis : -1;
             FrameDecodeAhead? ahead = this._decodeAhead;
-            if ((ahead == null || !ahead.TryTake(frameIndex, displayWidth, displayHeight, filter, out width, out height, out buffer))
-                && !player.TryGetFrameBuffer(frameIndex, displayWidth, displayHeight, filter, out width, out height, out buffer))
+            if ((ahead == null || !ahead.TryTake(frameIndex, displayWidth, displayHeight, filter, wantedBasis, out region, out buffer))
+                && !player.TryGetFrameRegion(frameIndex, displayWidth, displayHeight, filter, wantedBasis, out region, out buffer))
             {
                 return false;
             }
@@ -386,7 +406,7 @@ namespace GifBolt
             // While playing, the frame after this one is decoded in the background.
             if (ahead != null && this.State == ControllerState.Playing && frameIndex + 1 < player.FrameCount)
             {
-                ahead.Request(frameIndex + 1, displayWidth, displayHeight, filter);
+                ahead.Request(frameIndex + 1, displayWidth, displayHeight, filter, useRegions ? frameIndex : -1);
             }
 
             return true;

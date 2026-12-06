@@ -431,7 +431,7 @@ extern "C"
         }
         try
         {
-            return static_cast<int>(ptr->GetFrame(static_cast<uint32_t>(index))->delayMs);
+            return static_cast<int>(ptr->GetFrameDelayMs(static_cast<uint32_t>(index)));
         }
         catch (...)
         {
@@ -538,13 +538,65 @@ extern "C"
         {
             return 0;
         }
-        const void* pixels = gb_decoder_get_frame_pixels_bgra32_premultiplied(decoder, index, byteCount);
-        *buffer = CopyToPixelBuffer(pixels, *byteCount);
-        if (*buffer == nullptr)
+        int x = 0;
+        int y = 0;
+        int width = 0;
+        int height = 0;
+        int usedBasis = -1;
+        return gb_decoder_get_frame_region_bgra32_premultiplied_buffer(
+            decoder, index, -1, buffer, &x, &y, &width, &height, &usedBasis, byteCount);
+    }
+
+    GB_API int gb_decoder_get_frame_region_bgra32_premultiplied_buffer(
+        gb_decoder_t decoder, int index, int basis, gb_pixel_buffer_t* buffer, int* x, int* y, int* width,
+        int* height, int* usedBasis, int* byteCount)
+    {
+        if (buffer == nullptr || x == nullptr || y == nullptr || width == nullptr || height == nullptr ||
+            usedBasis == nullptr || byteCount == nullptr)
         {
-            *byteCount = 0;
+            return 0;
         }
-        return *buffer != nullptr ? 1 : 0;
+        *buffer = nullptr;
+        *byteCount = 0;
+        if (decoder == nullptr || index < 0)
+        {
+            return 0;
+        }
+        PixelBuffer* pixelBuf = nullptr;
+        try
+        {
+            auto* dec = reinterpret_cast<GifDecoder*>(decoder);
+            FrameRegion region;
+            const bool ok = dec->ReadFrameBGRA32Premultiplied(
+                static_cast<uint32_t>(index), static_cast<int32_t>(basis), region,
+                [&pixelBuf](size_t size) -> uint8_t*
+                {
+                    if (size == 0)
+                    {
+                        return nullptr;
+                    }
+                    pixelBuf = new PixelBuffer(size);
+                    return pixelBuf->Data();
+                });
+            if (!ok || pixelBuf == nullptr)
+            {
+                delete pixelBuf;
+                return 0;
+            }
+            *x = static_cast<int>(region.x);
+            *y = static_cast<int>(region.y);
+            *width = static_cast<int>(region.width);
+            *height = static_cast<int>(region.height);
+            *usedBasis = static_cast<int>(region.basis);
+            *byteCount = static_cast<int>(pixelBuf->SizeInBytes());
+            *buffer = reinterpret_cast<gb_pixel_buffer_t>(pixelBuf);
+            return 1;
+        }
+        catch (...)
+        {
+            delete pixelBuf;
+            return 0;
+        }
     }
 
     GB_API int gb_decoder_get_frame_pixels_bgra32_premultiplied_scaled_buffer(

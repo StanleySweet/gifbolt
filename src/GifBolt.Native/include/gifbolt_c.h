@@ -267,6 +267,27 @@ extern "C"
                                                                        gb_pixel_buffer_t* buffer,
                                                                        int* byteCount);
 
+    /// \brief Gets BGRA32 premultiplied pixels of a frame, only for the part of the canvas that
+    /// changed
+    ///        since the previous frame when the caller's bitmap already shows it.
+    /// \param decoder The decoder handle.
+    /// \param index The zero-based frame index.
+    /// \param basis The frame the caller's bitmap shows now, or -1 when unknown. Only when
+    ///        basis == index - 1 can the region be smaller than the canvas.
+    /// \param[out] buffer Receives the pixel buffer handle (rows of width * 4 bytes, no padding).
+    /// \param[out] x Receives the left edge of the region.
+    /// \param[out] y Receives the top edge of the region.
+    /// \param[out] width Receives the width of the region.
+    /// \param[out] height Receives the height of the region.
+    /// \param[out] usedBasis Receives basis when the region is relative to it, -1 for the whole
+    /// canvas.
+    /// \param[out] byteCount Receives the size of pixel data in bytes.
+    /// \return 1 if successful; 0 otherwise.
+    /// \remarks Release the buffer with gb_pixel_buffer_release().
+    GB_API int gb_decoder_get_frame_region_bgra32_premultiplied_buffer(
+        gb_decoder_t decoder, int index, int basis, gb_pixel_buffer_t* buffer, int* x, int* y,
+        int* width, int* height, int* usedBasis, int* byteCount);
+
     /// \brief Gets scaled BGRA32 premultiplied pixel data as a reference-counted buffer.
     /// \param decoder The decoder handle.
     /// \param index The zero-based frame index.

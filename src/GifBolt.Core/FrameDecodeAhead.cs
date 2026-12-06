@@ -28,14 +28,14 @@ namespace GifBolt
 
         private bool _hasWanted;
         private Key _wanted;
+        private int _wantedBasis = -1;
         private bool _hasInFlight;
         private Key _inFlight;
 
         private bool _hasReady;
         private Key _readyKey;
         private PixelBuffer _readyBuffer;
-        private int _readyWidth;
-        private int _readyHeight;
+        private FrameRegion _readyRegion;
 
         /// <summary>Initializes a new instance of the <see cref="FrameDecodeAhead"/> class.</summary>
         /// <param name="player">The player to decode from; it must outlive this object.</param>
@@ -66,6 +66,26 @@ namespace GifBolt
         /// <returns>false when the frame is not available; decode it synchronously then.</returns>
         public bool TryTake(int frame, int displayWidth, int displayHeight, ScalingFilter filter, out int width, out int height, out PixelBuffer buffer)
         {
+            // Without a basis only a whole frame qualifies.
+            bool ok = this.TryTake(frame, displayWidth, displayHeight, filter, -1, out FrameRegion region, out buffer);
+            width = region.Width;
+            height = region.Height;
+            return ok;
+        }
+
+        /// <summary>
+        /// Takes the frame when it is ready, waiting for it when the worker is decoding it right now.
+        /// </summary>
+        /// <param name="frame">The frame index.</param>
+        /// <param name="displayWidth">The display width the frame was requested for.</param>
+        /// <param name="displayHeight">The display height the frame was requested for.</param>
+        /// <param name="filter">The scaling filter the frame was requested for.</param>
+        /// <param name="basis">The frame the caller's bitmap shows now; a frame holding only what changed since another frame is not taken.</param>
+        /// <param name="region">The part of the frame the pixels cover.</param>
+        /// <param name="buffer">The pixels; the caller disposes them.</param>
+        /// <returns>false when the frame is not available; decode it synchronously then.</returns>
+        public bool TryTake(int frame, int displayWidth, int displayHeight, ScalingFilter filter, int basis, out FrameRegion region, out PixelBuffer buffer)
+        {
             var key = new Key(frame, displayWidth, displayHeight, filter);
             lock (this._gate)
             {
@@ -74,19 +94,18 @@ namespace GifBolt
                     Monitor.Wait(this._gate);
                 }
 
-                if (this._hasReady && this._readyKey.Equals(key))
+                if (this._hasReady && this._readyKey.Equals(key)
+                    && (this._readyRegion.Basis < 0 || this._readyRegion.Basis == basis))
                 {
                     this._hasReady = false;
-                    width = this._readyWidth;
-                    height = this._readyHeight;
+                    region = this._readyRegion;
                     buffer = this._readyBuffer;
                     this._readyBuffer = default;
                     return true;
                 }
             }
 
-            width = 0;
-            height = 0;
+            region = default;
             buffer = default;
             return false;
         }
@@ -96,7 +115,15 @@ namespace GifBolt
         /// <param name="displayWidth">The display width.</param>
         /// <param name="displayHeight">The display height.</param>
         /// <param name="filter">The scaling filter.</param>
-        public void Request(int frame, int displayWidth, int displayHeight, ScalingFilter filter)
+        public void Request(int frame, int displayWidth, int displayHeight, ScalingFilter filter) => this.Request(frame, displayWidth, displayHeight, filter, -1);
+
+        /// <summary>Asks the worker to decode a frame, unless that frame is already ready or being decoded.</summary>
+        /// <param name="frame">The frame index.</param>
+        /// <param name="displayWidth">The display width.</param>
+        /// <param name="displayHeight">The display height.</param>
+        /// <param name="filter">The scaling filter.</param>
+        /// <param name="basis">The frame the caller's bitmap will show when this one is taken (normally frame - 1), or -1 for a whole frame.</param>
+        public void Request(int frame, int displayWidth, int displayHeight, ScalingFilter filter, int basis)
         {
             var key = new Key(frame, displayWidth, displayHeight, filter);
             lock (this._gate)
@@ -109,6 +136,7 @@ namespace GifBolt
                 }
 
                 this._wanted = key;
+                this._wantedBasis = basis;
                 this._hasWanted = true;
                 if (!this._running)
                 {
@@ -161,6 +189,7 @@ namespace GifBolt
             while (true)
             {
                 Key key;
+                int basis;
                 int generation;
                 lock (this._gate)
                 {
@@ -172,6 +201,7 @@ namespace GifBolt
                     }
 
                     key = this._wanted;
+                    basis = this._wantedBasis;
                     this._hasWanted = false;
                     this._inFlight = key;
                     this._hasInFlight = true;
@@ -179,12 +209,11 @@ namespace GifBolt
                 }
 
                 PixelBuffer buffer = default;
-                int width = 0;
-                int height = 0;
+                FrameRegion region = default;
                 bool ok;
                 try
                 {
-                    ok = this._player.TryGetFrameBuffer(key.Frame, key.Width, key.Height, key.Filter, out width, out height, out buffer);
+                    ok = this._player.TryGetFrameRegion(key.Frame, key.Width, key.Height, key.Filter, basis, out region, out buffer);
                 }
                 catch (Exception)
                 {
@@ -204,8 +233,7 @@ namespace GifBolt
                         this._hasReady = true;
                         this._readyKey = key;
                         this._readyBuffer = buffer;
-                        this._readyWidth = width;
-                        this._readyHeight = height;
+                        this._readyRegion = region;
                     }
                     else
                     {

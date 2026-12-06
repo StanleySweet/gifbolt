@@ -29,5 +29,7 @@
     <Content Include="../assets/opaque.gif" CopyToOutputDirectory="PreserveNewest" Link="assets/opaque.gif" />
     <Content Include="../assets/transparent.gif" CopyToOutputDirectory="PreserveNewest" Link="assets/transparent.gif" />
     <Content Include="../assets/transparent_last_frame.gif" CopyToOutputDirectory="PreserveNewest" Link="assets/transparent_last_frame.gif" />
+    <Content Include="../assets/disposal_transparent.gif" CopyToOutputDirectory="PreserveNewest" Link="assets/disposal_transparent.gif" />
+    <Content Include="../assets/disposal_opaque.gif" CopyToOutputDirectory="PreserveNewest" Link="assets/disposal_opaque.gif" />
   </ItemGroup>
 </Project>
