@@ -551,32 +551,18 @@ extern "C"
         gb_decoder_t decoder, int index, int basis, gb_pixel_buffer_t* buffer, int* x, int* y, int* width,
         int* height, int* usedBasis, int* byteCount)
     {
-        if (buffer == nullptr)
-        {
-            return 0;
-        }
-        *buffer = nullptr;
-        return gb_decoder_get_frame_region_bgra32_premultiplied_buffer_into(
-            decoder, index, basis, buffer, x, y, width, height, usedBasis, byteCount);
-    }
-
-    GB_API int gb_decoder_get_frame_region_bgra32_premultiplied_buffer_into(
-        gb_decoder_t decoder, int index, int basis, gb_pixel_buffer_t* buffer, int* x, int* y, int* width,
-        int* height, int* usedBasis, int* byteCount)
-    {
         if (buffer == nullptr || x == nullptr || y == nullptr || width == nullptr || height == nullptr ||
             usedBasis == nullptr || byteCount == nullptr)
         {
             return 0;
         }
+        *buffer = nullptr;
         *byteCount = 0;
         if (decoder == nullptr || index < 0)
         {
             return 0;
         }
-        // A buffer the caller passes in is reused; one made here is deleted again on failure.
-        auto* reused = reinterpret_cast<PixelBuffer*>(*buffer);
-        PixelBuffer* pixelBuf = reused;
+        PixelBuffer* pixelBuf = nullptr;
         try
         {
             auto* dec = reinterpret_cast<GifDecoder*>(decoder);
@@ -589,22 +575,12 @@ extern "C"
                     {
                         return nullptr;
                     }
-                    if (pixelBuf != nullptr)
-                    {
-                        pixelBuf->Resize(size);
-                    }
-                    else
-                    {
-                        pixelBuf = new PixelBuffer(size);
-                    }
+                    pixelBuf = new PixelBuffer(size);
                     return pixelBuf->Data();
                 });
             if (!ok || pixelBuf == nullptr)
             {
-                if (pixelBuf != reused)
-                {
-                    delete pixelBuf;
-                }
+                delete pixelBuf;
                 return 0;
             }
             *x = static_cast<int>(region.x);
@@ -618,10 +594,7 @@ extern "C"
         }
         catch (...)
         {
-            if (pixelBuf != reused)
-            {
-                delete pixelBuf;
-            }
+            delete pixelBuf;
             return 0;
         }
     }

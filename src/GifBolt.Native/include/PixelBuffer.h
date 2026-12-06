@@ -24,30 +24,15 @@ class PixelBuffer
 
     /// \brief Gets a pointer to the pixel data.
     /// \return Pointer to the buffer data.
-    const uint8_t* Data() const
-    {
-        return m_Data.data();
-    }
+    const uint8_t* Data() const { return m_Data.data(); }
 
     /// \brief Non-const access to data for initialization.
     /// \return Mutable pointer to the buffer data.
-    uint8_t* Data()
-    {
-        return m_Data.data();
-    }
+    uint8_t* Data() { return m_Data.data(); }
 
     /// \brief Gets the size of the pixel data in bytes.
     /// \return Size in bytes.
-    size_t SizeInBytes() const
-    {
-        return m_Size;
-    }
-
-    /// \brief Sets the logical size, keeping the storage when it is already large enough.
-    /// \param sizeInBytes New size in bytes. Bytes beyond the old storage are zeroed; the others
-    /// keep
-    ///        their old content (the caller overwrites them).
-    void Resize(size_t sizeInBytes);
+    size_t SizeInBytes() const { return m_Data.size(); }
 
     /// \brief Copies pixel data into this buffer.
     /// \param source Pointer to source data.
@@ -63,9 +48,7 @@ class PixelBuffer
     PixelBuffer& operator=(PixelBuffer&&) = default;
 
    private:
-    std::vector<uint8_t>
-        m_Data;         ///< Pixel storage; never shrinks, so a reused buffer does not reallocate
-    size_t m_Size = 0;  ///< Logical size in bytes (<= m_Data.size())
+    std::vector<uint8_t> m_Data;  ///< Pixel data buffer
 };
 
 /// \brief Opaque handle to a pixel buffer for C API.

@@ -5,12 +5,6 @@ Feature: Decoding the next frame ahead of time
     When every frame is requested ahead and taken, twice around the loop
     Then every taken frame equals its synchronous decode
 
-  Scenario: Three loops reuse a fixed set of pixel buffers
-    Given the large GIF and its synchronously decoded frames
-    When every frame is requested ahead and taken, 3 times around the loop
-    Then every taken frame equals its synchronous decode
-    And the pixel buffers made stay at 3 or fewer and did not grow after the first loop
-
   Scenario: A ready frame is only handed out for the request it was decoded for
     Given the large GIF and its synchronously decoded frames
     When frame 1 is requested ahead and becomes ready

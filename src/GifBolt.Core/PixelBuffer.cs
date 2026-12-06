@@ -26,9 +26,6 @@ namespace GifBolt
         /// </summary>
         private IntPtr _handle;
 
-        /// <summary>The pool the handle goes back to on dispose; null for a buffer that is released.</summary>
-        private PixelBufferPool? _pool;
-
         /// <summary>
         /// Gets the size of the pixel buffer in bytes.
         /// </summary>
@@ -43,18 +40,6 @@ namespace GifBolt
         {
             this._handle = handle;
             this.SizeInBytes = sizeInBytes;
-            this._pool = null;
-        }
-
-        /// <summary>Initializes a buffer whose handle goes back to <paramref name="pool"/> on dispose.</summary>
-        /// <param name="handle">The native pixel buffer handle.</param>
-        /// <param name="sizeInBytes">The size of the pixels in bytes.</param>
-        /// <param name="pool">The pool that owns the handle.</param>
-        internal PixelBuffer(IntPtr handle, int sizeInBytes, PixelBufferPool pool)
-        {
-            this._handle = handle;
-            this.SizeInBytes = sizeInBytes;
-            this._pool = pool;
         }
 
         /// <summary>
@@ -87,16 +72,7 @@ namespace GifBolt
         {
             if (this._handle != IntPtr.Zero)
             {
-                if (this._pool != null)
-                {
-                    this._pool.Return(this._handle);
-                    this._pool = null;
-                }
-                else
-                {
-                    Internal.Native.gb_pixel_buffer_release(this._handle);
-                }
-
+                Internal.Native.gb_pixel_buffer_release(this._handle);
                 this._handle = IntPtr.Zero;
                 this.SizeInBytes = 0;
             }

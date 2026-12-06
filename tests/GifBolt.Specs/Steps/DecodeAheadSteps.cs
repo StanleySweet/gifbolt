@@ -68,30 +68,14 @@ namespace GifBolt.Specs
         }
 
         private byte[]? _taken0;
-        private int _createdAfterFirstLoop;
-
-        [Then("the pixel buffers made stay at (\\d+) or fewer and did not grow after the first loop")]
-        public void BuffersReused(int max)
-        {
-            Assert.InRange(this._player.PooledBuffersCreated, 1, max);
-            Assert.Equal(this._createdAfterFirstLoop, this._player.PooledBuffersCreated);
-        }
 
         [When("every frame is requested ahead and taken, twice around the loop")]
-        public void Loops() => this.LoopsTimes(2);
-
-        [When("every frame is requested ahead and taken, (\\d+) times around the loop")]
-        public void LoopsTimes(int loops)
+        public void Loops()
         {
             int n = this._reference.Length;
             var taken = new System.Collections.Generic.List<(int, byte[]?)>();
-            for (int i = 0; i < loops * n; i++)
+            for (int i = 0; i < 2 * n; i++)
             {
-                if (i == n)
-                {
-                    this._createdAfterFirstLoop = this._player.PooledBuffersCreated;
-                }
-
                 int frame = i % n;
                 if (frame == 0 && i > 0)
                 {
@@ -115,7 +99,7 @@ namespace GifBolt.Specs
         [Then("every taken frame equals its synchronous decode")]
         public void AllEqual()
         {
-            Assert.True(this._allTaken.Count >= 2 * this._reference.Length && this._allTaken.Count % this._reference.Length == 0);
+            Assert.Equal(2 * this._reference.Length, this._allTaken.Count);
             foreach (var (frame, pixels) in this._allTaken)
             {
                 Assert.NotNull(pixels);
