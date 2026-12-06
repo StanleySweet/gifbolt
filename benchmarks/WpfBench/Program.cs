@@ -22,6 +22,7 @@ namespace WpfBench
             int seconds = args.Length > 2 ? int.Parse(args[2]) : 10;
             string label = args.Length > 3 ? args[3] : "lib";
 
+            AppDomain.MonitoringIsEnabled = true;
             var app = new Application();
             var panel = new WrapPanel();
             var window = new Window { Content = panel, Width = 800, Height = 600, Left = 0, Top = 0 };
@@ -64,7 +65,7 @@ namespace WpfBench
                         wall = Stopwatch.StartNew();
                         proc.Refresh();
                         cpuStart = proc.TotalProcessorTime;
-                        allocStart = GC.GetTotalAllocatedBytes(false);
+                        allocStart = AppDomain.CurrentDomain.MonitoringTotalAllocatedMemorySize;
                         framesStart = Interlocked.Read(ref frames);
                     }
                     else if (giveUp.Elapsed > TimeSpan.FromSeconds(60))
@@ -85,7 +86,7 @@ namespace WpfBench
                 proc.Refresh();
                 double wallS = wall.Elapsed.TotalSeconds;
                 double cpuS = (proc.TotalProcessorTime - cpuStart).TotalSeconds;
-                double allocMb = (GC.GetTotalAllocatedBytes(false) - allocStart) / 1048576.0;
+                double allocMb = (AppDomain.CurrentDomain.MonitoringTotalAllocatedMemorySize - allocStart) / 1048576.0;
                 long fr = Interlocked.Read(ref frames) - framesStart;
                 Console.WriteLine(
                     "| {0} | {1} | {2:F1} | {3:F1} % | {4:F1} | {5:F1} | {6:F0} |",
