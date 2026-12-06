@@ -288,6 +288,18 @@ extern "C"
         gb_decoder_t decoder, int index, int basis, gb_pixel_buffer_t* buffer, int* x, int* y,
         int* width, int* height, int* usedBasis, int* byteCount);
 
+    /// \brief Like gb_decoder_get_frame_region_bgra32_premultiplied_buffer, but reuses a buffer.
+    /// \param[in,out] buffer In: a buffer to fill (its storage is kept when large enough, so
+    /// repeated calls
+    ///        do not allocate) or NULL to get a new one. Out: the buffer holding the pixels (the
+    ///        same one when one was passed in). On failure the buffer passed in is left untouched
+    ///        and still owned by the caller.
+    /// \remarks The caller must be the only user of a buffer it passes in. Release with
+    ///          gb_pixel_buffer_release().
+    GB_API int gb_decoder_get_frame_region_bgra32_premultiplied_buffer_into(
+        gb_decoder_t decoder, int index, int basis, gb_pixel_buffer_t* buffer, int* x, int* y,
+        int* width, int* height, int* usedBasis, int* byteCount);
+
     /// \brief Gets scaled BGRA32 premultiplied pixel data as a reference-counted buffer.
     /// \param decoder The decoder handle.
     /// \param index The zero-based frame index.

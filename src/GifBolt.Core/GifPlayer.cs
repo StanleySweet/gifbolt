@@ -64,6 +64,9 @@ public sealed class GifPlayer : IDisposable
     // it at a time. Every decoder call that reads or changes that state runs under this lock.
     private readonly object _decoderLock = new object();
 
+    // Region buffers decoded for the controllers are recycled here instead of allocated per frame.
+    private readonly PixelBufferPool _bufferPool = new PixelBufferPool();
+
     // Frame delays read so far (0 = not read). Read without the lock so the UI thread never waits for a decode.
     private int[]? _delays;
     private SharedGifSource? _shared;
@@ -437,25 +440,28 @@ public sealed class GifPlayer : IDisposable
 
         buffer = default;
         region = default;
-        IntPtr handle = IntPtr.Zero;
+        IntPtr rented = this._bufferPool.Rent();
+        IntPtr handle = rented;
         int x = 0, y = 0, w = 0, h = 0, usedBasis = -1, byteCount = 0;
         int result = 0;
         lock (this._decoderLock)
         {
             if (this._decoder != null)
             {
-                result = Native.gb_decoder_get_frame_region_bgra32_premultiplied_buffer(
-                    this._decoder, frameIndex, basis, out handle, out x, out y, out w, out h, out usedBasis, out byteCount);
+                result = Native.gb_decoder_get_frame_region_bgra32_premultiplied_buffer_into(
+                    this._decoder, frameIndex, basis, ref handle, out x, out y, out w, out h, out usedBasis, out byteCount);
                 this.CacheDelayLocked(frameIndex);
             }
         }
 
         if (result == 0 || handle == IntPtr.Zero || byteCount <= 0)
         {
+            // On failure the rented buffer is still ours (a new one was never made).
+            this._bufferPool.Return(rented);
             return false;
         }
 
-        buffer = new PixelBuffer(handle, byteCount);
+        buffer = this._bufferPool.Wrap(handle, byteCount, rented != IntPtr.Zero);
         region = new FrameRegion(x, y, w, h, usedBasis);
         return true;
     }
@@ -756,10 +762,14 @@ public sealed class GifPlayer : IDisposable
         }
     }
 
+    /// <summary>Gets the number of native pixel buffers made for decoded regions so far (for specs).</summary>
+    internal int PooledBuffersCreated => this._bufferPool.Created;
+
     /// <summary>Releases the unmanaged resources associated with the player.</summary>
     public void Dispose()
     {
         this.DisposeDecoder();
+        this._bufferPool.Dispose();
         GC.SuppressFinalize(this);
     }
 

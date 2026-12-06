@@ -774,6 +774,25 @@ namespace GifBolt.Internal
             DecoderHandle decoder, int index, int basis, out IntPtr buffer, out int x, out int y, out int width, out int height, out int usedBasis, out int byteCount);
 
         /// <summary>
+        /// Like <see cref="gb_decoder_get_frame_region_bgra32_premultiplied_buffer"/>, but fills a buffer the caller
+        /// passes in (its storage is kept when large enough) instead of allocating one.
+        /// </summary>
+        /// <param name="decoder">Pointer to the decoder.</param>
+        /// <param name="index">Index of the frame.</param>
+        /// <param name="basis">The frame the caller's bitmap shows now, or -1 when unknown.</param>
+        /// <param name="buffer">In: a buffer to reuse, or zero for a new one. Out: the buffer holding the pixels. On failure it is left as it was.</param>
+        /// <param name="x">Returns the left edge of the region.</param>
+        /// <param name="y">Returns the top edge of the region.</param>
+        /// <param name="width">Returns the width of the region.</param>
+        /// <param name="height">Returns the height of the region.</param>
+        /// <param name="usedBasis">Returns basis when the region is relative to it, -1 for the whole canvas.</param>
+        /// <param name="byteCount">Returns the number of bytes in the pixel buffer.</param>
+        /// <returns>1 if successful; 0 otherwise.</returns>
+        [DllImport(LibraryName, EntryPoint = "gb_decoder_get_frame_region_bgra32_premultiplied_buffer_into", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int gb_decoder_get_frame_region_bgra32_premultiplied_buffer_into(
+            DecoderHandle decoder, int index, int basis, ref IntPtr buffer, out int x, out int y, out int width, out int height, out int usedBasis, out int byteCount);
+
+        /// <summary>
         /// Gets scaled BGRA32 premultiplied pixel data as a reference-counted buffer.
         /// </summary>
         /// <param name="decoder">Pointer to the decoder.</param>
