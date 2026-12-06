@@ -16,7 +16,7 @@ reference changes.
 | XamlAnimatedGif | GifBolt |
 |---|---|
 | `SourceUri`, `SourceStream`, `RepeatBehavior`, `AutoStart`, `CacheFramesInMemory`, `AnimateInDesignMode` | same |
-| `Animator` attached property (`Pause`, `Play`, `Rewind`, `GotoFrame`, `IsPaused`, `IsComplete`, `CurrentFrameIndex`, `FrameCount`, `CurrentFrameChanged`, `AnimationStarted`, `AnimationCompleted`) | same |
+| `Animator` attached property (`Pause`, `Play`, `Rewind`, `IsPaused`, `IsComplete`, `CurrentFrameIndex`, `FrameCount`, `CurrentFrameChanged`, `AnimationStarted`, `AnimationCompleted`) | same |
 | `Loaded`, `Error`, `DownloadProgress`, `AnimationStarted`, `AnimationCompleted` routed events (with `Add…Handler` / `Remove…Handler`) | same |
 | `DownloadCacheLocation` | same |
 | `http(s)://`, `pack://` and `file` sources, streams | same |
