@@ -22,6 +22,22 @@ namespace WpfBench
             int seconds = args.Length > 2 ? int.Parse(args[2]) : 10;
             string label = args.Length > 3 ? args[3] : "lib";
 
+            // "d3d" draws through D3DImage (GifBolt only); anything else uses the default WriteableBitmap mode.
+            bool d3d = args.Length > 4 && args[4] == "d3d";
+#if GIFBOLT
+            if (d3d && !D3DUsable(gif))
+            {
+                Console.WriteLine("| {0} | {1} | skipped: D3D9Ex device or texture not available on this machine | | | | | | | |", label, count);
+                return 0;
+            }
+#else
+            if (d3d)
+            {
+                Console.WriteLine("| {0} | {1} | skipped: no D3DImage mode in this library | | | | | | | |", label, count);
+                return 0;
+            }
+#endif
+
             AppDomain.MonitoringIsEnabled = true;
             var app = new Application();
             var panel = new WrapPanel();
@@ -43,6 +59,12 @@ namespace WpfBench
                         animator.CurrentFrameChanged += (a, b) => Interlocked.Increment(ref frames);
                     }
                 });
+#if GIFBOLT
+                if (d3d)
+                {
+                    AnimationBehavior.SetRenderMode(image, GifBolt.Wpf.GifRenderMode.D3DImage);
+                }
+#endif
                 AnimationBehavior.SetSourceUri(image, new Uri(gif));
             }
 
@@ -136,5 +158,28 @@ namespace WpfBench
             app.Run();
             return exit;
         }
+
+#if GIFBOLT
+        // The same player the D3D controller makes: a D3D9Ex device that can upload a frame to a texture.
+        // Without a usable device (no GPU, no software adapter) the D3D rows are skipped, not faked.
+        private static bool D3DUsable(string gif)
+        {
+            try
+            {
+                using (var player = GifBolt.GifPlayer.CreateWithBackend(GifBolt.GifPlayer.Backend.D3D9Ex))
+                {
+                    return player != null
+                        && player.Load(gif)
+                        && player.AdvanceAndRenderFrame()
+                        && player.GetCurrentGpuTexturePtr() != IntPtr.Zero;
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine("D3D9Ex probe failed: " + ex.Message);
+                return false;
+            }
+        }
+#endif
     }
 }
