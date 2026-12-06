@@ -48,6 +48,29 @@ namespace WpfBench
 
             window.Show();
 
+            // UI-thread load: time spent inside dispatcher operations, and how late a 10 ms probe timer fires
+            // (a frame that blocks the UI shows up as lateness).
+            var opClock = new Stopwatch();
+            long busyTicks = 0;
+            window.Dispatcher.Hooks.OperationStarted += (s, e) => opClock.Restart();
+            window.Dispatcher.Hooks.OperationCompleted += (s, e) => busyTicks += opClock.ElapsedTicks;
+            var late = new System.Collections.Generic.List<double>();
+            var probeClock = Stopwatch.StartNew();
+            double lastProbe = 0;
+            bool measuring = false;
+            var probe = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(10) };
+            probe.Tick += (s, e) =>
+            {
+                double now = probeClock.Elapsed.TotalMilliseconds;
+                if (measuring)
+                {
+                    late.Add(Math.Max(0, now - lastProbe - 10));
+                }
+
+                lastProbe = now;
+            };
+            probe.Start();
+
             var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
             var proc = Process.GetCurrentProcess();
             Stopwatch? wall = null;
@@ -67,6 +90,8 @@ namespace WpfBench
                         cpuStart = proc.TotalProcessorTime;
                         allocStart = AppDomain.CurrentDomain.MonitoringTotalAllocatedMemorySize;
                         framesStart = Interlocked.Read(ref frames);
+                        busyTicks = 0;
+                        measuring = true;
                     }
                     else if (giveUp.Elapsed > TimeSpan.FromSeconds(60))
                     {
@@ -83,20 +108,28 @@ namespace WpfBench
                     return;
                 }
 
+                measuring = false;
                 proc.Refresh();
+                double busyPct = busyTicks * 100.0 / Stopwatch.Frequency / wall.Elapsed.TotalSeconds;
+                late.Sort();
+                double p95 = late.Count > 0 ? late[(int)(late.Count * 0.95)] : 0;
+                double max = late.Count > 0 ? late[late.Count - 1] : 0;
                 double wallS = wall.Elapsed.TotalSeconds;
                 double cpuS = (proc.TotalProcessorTime - cpuStart).TotalSeconds;
                 double allocMb = (AppDomain.CurrentDomain.MonitoringTotalAllocatedMemorySize - allocStart) / 1048576.0;
                 long fr = Interlocked.Read(ref frames) - framesStart;
                 Console.WriteLine(
-                    "| {0} | {1} | {2:F1} | {3:F1} % | {4:F1} | {5:F1} | {6:F0} |",
+                    "| {0} | {1} | {2:F1} | {3:F1} % | {4:F1} | {5:F1} | {6:F0} | {7:F1} % | {8:F0} | {9:F0} |",
                     label,
                     count,
                     fr / wallS,
                     cpuS / wallS * 100,
                     allocMb / wallS,
                     proc.PeakWorkingSet64 / 1048576.0,
-                    proc.PrivateMemorySize64 / 1048576.0);
+                    proc.PrivateMemorySize64 / 1048576.0,
+                    busyPct,
+                    p95,
+                    max);
                 app.Shutdown();
             };
             timer.Start();

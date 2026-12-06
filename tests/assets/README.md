@@ -5,6 +5,7 @@ This folder contains GIF test files for validating the decoder.
 ## Included Files
 
 - **sample.gif** (335 KB) - Primary test GIF used by all automated tests
+- **large.gif** (121 KB) - 500x500, 24 frames, used by the WPF benchmark (generated with Pillow: moving circles over a gradient)
 
 ## Large Test Files (Not Committed)
 

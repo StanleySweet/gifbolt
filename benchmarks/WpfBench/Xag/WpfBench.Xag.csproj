@@ -15,6 +15,7 @@
   <ItemGroup>
     <Compile Include="../Program.cs" />
     <Content Include="../../../tests/assets/sample.gif" CopyToOutputDirectory="PreserveNewest" Link="sample.gif" />
+    <Content Include="../../../tests/assets/large.gif" CopyToOutputDirectory="PreserveNewest" Link="large.gif" />
 
   </ItemGroup>
 </Project>

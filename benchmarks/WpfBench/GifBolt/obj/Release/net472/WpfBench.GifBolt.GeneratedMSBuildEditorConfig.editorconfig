@@ -1,0 +1,8 @@
+is_global = true
+build_property.RootNamespace = WpfBench
+build_property.ProjectDir = /Users/stan/Dev/work/GifBolt/benchmarks/WpfBench/GifBolt/
+build_property.EnableComHosting =
+build_property.EnableGeneratedComInterfaceComImportInterop =
+build_property.CsWinRTUseWindowsUIXamlProjections = false
+build_property.EffectiveAnalysisLevelStyle =
+build_property.EnableCodeStyleSeverity =
