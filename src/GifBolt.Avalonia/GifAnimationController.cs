@@ -26,6 +26,7 @@ namespace GifBolt.Avalonia
         private readonly Image _image;
         private WriteableBitmap? _writeableBitmap;
         private DispatcherTimer? _animationTimer;
+        private WriteableBitmap? _pendingBitmap;
 
         /// <summary>
         /// Gets the width of the GIF in pixels.
@@ -85,55 +86,43 @@ namespace GifBolt.Avalonia
             this._image.DetachedFromVisualTree += this.OnImageDetachedFromVisualTree;
             this._image.PropertyChanged += this.OnImagePropertyChanged;
 
-            System.Threading.Tasks.Task.Run(() => this.Load(path, bytes, onLoaded, onError));
+            this.BeginLoad(path, bytes, onLoaded, onError);
         }
 
-        private void Load(string? path, byte[]? bytes, Action? onLoaded, Action<Exception>? onError)
+        /// <inheritdoc/>
+        protected override GifPlayer CreatePlayer() => new GifPlayer();
+
+        /// <inheritdoc/>
+        protected override void PrepareInBackground()
         {
-            try
+            // Decode frame 0 off the UI thread.
+            byte[]? pixels = this.GetFramePixels(
+                0, (int)this._image.Bounds.Width, (int)this._image.Bounds.Height, out int width, out int height);
+            if (pixels == null)
             {
-                var player = new GifPlayer { MinFrameDelayMs = GifPlayer.DefaultMinFrameDelayMs };
-                if (!TryLoadSource(player, path, bytes, out Exception? error))
-                {
-                    Dispatcher.UIThread.Post(() => onError?.Invoke(error!));
-                    return;
-                }
-
-                this.Player = player;
-
-                // Decode frame 0 off the UI thread
-                byte[]? pixels = this.GetFramePixels(
-                    0, (int)this._image.Bounds.Width, (int)this._image.Bounds.Height, out int width, out int height);
-                if (pixels == null)
-                {
-                    Dispatcher.UIThread.Post(() => onError?.Invoke(new InvalidOperationException("Failed to decode initial frame.")));
-                    return;
-                }
-
-                WriteableBitmap bitmap = NewBitmap(width, height);
-                Blit(bitmap, pixels);
-
-                Dispatcher.UIThread.Post(() =>
-                {
-                    this._writeableBitmap = bitmap;
-                    this._image.Source = bitmap;
-                    this._image.InvalidateVisual();
-                    this._animationTimer = new DispatcherTimer
-                    {
-                        Interval = TimeSpan.FromMilliseconds(GifPlayer.MinRenderIntervalMs),
-                    };
-                    this._animationTimer.Tick += this.OnRenderTick;
-
-                    // The context must exist, with the pending repeat behavior applied, before onLoaded plays
-                    this.CreateContext();
-                    onLoaded?.Invoke();
-                });
+                throw new InvalidOperationException("Failed to decode initial frame.");
             }
-            catch (Exception ex)
-            {
-                Dispatcher.UIThread.Post(() => onError?.Invoke(ex));
-            }
+
+            this._pendingBitmap = NewBitmap(width, height);
+            Blit(this._pendingBitmap, pixels);
         }
+
+        /// <inheritdoc/>
+        protected override void AttachOnUi()
+        {
+            this._writeableBitmap = this._pendingBitmap;
+            this._pendingBitmap = null;
+            this._image.Source = this._writeableBitmap;
+            this._image.InvalidateVisual();
+            this._animationTimer = new DispatcherTimer
+            {
+                Interval = TimeSpan.FromMilliseconds(GifPlayer.MinRenderIntervalMs),
+            };
+            this._animationTimer.Tick += this.OnRenderTick;
+        }
+
+        /// <inheritdoc/>
+        protected override void PostToUi(Action action) => Dispatcher.UIThread.Post(action);
 
         private static WriteableBitmap NewBitmap(int width, int height)
             => new WriteableBitmap(new PixelSize(width, height), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
@@ -289,6 +278,7 @@ namespace GifBolt.Avalonia
         /// </summary>
         public override void Dispose()
         {
+            this.MarkDisposed();
             this._image.AttachedToVisualTree -= this.OnImageAttachedToVisualTree;
             this._image.DetachedFromVisualTree -= this.OnImageDetachedFromVisualTree;
             this._image.PropertyChanged -= this.OnImagePropertyChanged;

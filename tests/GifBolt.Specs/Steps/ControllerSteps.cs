@@ -8,6 +8,56 @@ namespace GifBolt.Specs
     /// <summary>Exposes the protected API of the controller base for tests.</summary>
     internal sealed class TestController : GifAnimationControllerBase
     {
+        protected override GifPlayer CreatePlayer() => new GifPlayer();
+
+        /// <summary>Held by the worker thread inside PrepareInBackground until the spec lets it go.</summary>
+        public System.Threading.ManualResetEventSlim? Gate { get; set; }
+
+        public System.Threading.ManualResetEventSlim Reached { get; } = new System.Threading.ManualResetEventSlim();
+
+        protected override void PrepareInBackground()
+        {
+            if (this.Gate != null)
+            {
+                this.Reached.Set();
+                this.Gate.Wait(TimeSpan.FromSeconds(10));
+            }
+        }
+
+        protected override void AttachOnUi()
+        {
+        }
+
+        // The "UI thread" of the specs is the calling thread: posted work runs when the test pumps it.
+        public System.Collections.Generic.Queue<Action> Posted { get; } = new System.Collections.Generic.Queue<Action>();
+
+        protected override void PostToUi(Action action)
+        {
+            lock (this.Posted)
+            {
+                this.Posted.Enqueue(action);
+            }
+        }
+
+        protected override void OnAnimationStarted() => this.Started++;
+
+        protected override void OnAnimationCompleted() => this.Completed++;
+
+        public int Started { get; private set; }
+
+        public int Completed { get; private set; }
+
+        public string CurrentState => this.State.ToString();
+
+        public void Load(string path, Action? onLoaded = null, Action<Exception>? onError = null) => this.BeginLoad(path, null, onLoaded, onError);
+
+        // What AdvanceTick does when the last repetition is done.
+        public void Finish()
+        {
+            this.Stop();
+            this.MarkComplete();
+        }
+
         public void Attach(GifPlayer player)
         {
             this.Player = player;
@@ -33,7 +83,7 @@ namespace GifBolt.Specs
 
         public void Visible(bool visible) => this.SetVisible(visible);
 
-        public AnimationState State => GifPlayer.GetAnimationState(this.AnimationContext);
+        public AnimationState NativeState => GifPlayer.GetAnimationState(this.AnimationContext);
 
         public int Repeats => this.GetRepeatCount();
     }
@@ -63,6 +113,63 @@ namespace GifBolt.Specs
             Assert.True(player.Load(Sample.Path));
             this._controller.AttachLater(player);
         }
+
+        private int _loaded;
+        private int _failed;
+
+        [Given("a controller loading the sample GIF with the worker held back")]
+        public void LoadingHeld()
+        {
+            this._controller.Gate = new System.Threading.ManualResetEventSlim();
+            this._controller.Load(Sample.Path, () => this._loaded++, _ => this._failed++);
+            Assert.True(this._controller.Reached.Wait(TimeSpan.FromSeconds(10)), "the worker never reached the load");
+        }
+
+        [When("the worker finishes loading")]
+        public void WorkerFinishes()
+        {
+            this._controller.Gate!.Set();
+            var deadline = DateTime.UtcNow.AddSeconds(10);
+            while (this._controller.Posted.Count == 0 && DateTime.UtcNow < deadline)
+            {
+                System.Threading.Thread.Sleep(5);
+            }
+
+            Assert.NotEmpty(this._controller.Posted);
+        }
+
+        [When("the UI thread runs the posted work")]
+        public void RunPosted()
+        {
+            while (this._controller.Posted.Count > 0)
+            {
+                this._controller.Posted.Dequeue()();
+            }
+        }
+
+        [Then("the load callback ran (\\d+) times?")]
+        public void LoadedCount(int n) => Assert.Equal(n, this._loaded);
+
+        [Then("the controller state is \"(\\w+)\"")]
+        public void StateIs(string name) => Assert.Equal(name, this._controller.CurrentState);
+
+        [Then("the controller raised Started (\\d+) times?")]
+        public void StartedCount(int n) => Assert.Equal(n, this._controller.Started);
+
+        [Then("the controller raised Completed (\\d+) times?")]
+        public void CompletedCount(int n) => Assert.Equal(n, this._controller.Completed);
+
+        [When("the animation completes")]
+        public void Completes() => this._controller.Finish();
+
+        [When("I rewind the controller")]
+        public void Rewind() => this._controller.Rewind();
+
+        [Then("the controller reports complete")]
+        public void ReportsComplete() => Assert.True(this._controller.IsComplete);
+
+        [Then("the controller does not report complete")]
+        public void NotComplete() => Assert.False(this._controller.IsComplete);
 
         [When("I create the controller context")]
         public void CreateContext() => Assert.True(this._controller.Create());
@@ -109,10 +216,10 @@ namespace GifBolt.Specs
         public void Filter(string name) => this._controller.SetScalingFilter(Enum.Parse<ScalingFilter>(name));
 
         [Then("the controller is playing")]
-        public void IsPlaying() => Assert.Equal(1, this._controller.State.IsPlaying);
+        public void IsPlaying() => Assert.Equal(1, this._controller.NativeState.IsPlaying);
 
         [Then("the controller is not playing")]
-        public void IsNotPlaying() => Assert.Equal(0, this._controller.State.IsPlaying);
+        public void IsNotPlaying() => Assert.Equal(0, this._controller.NativeState.IsPlaying);
 
         [Then("the controller repeat count follows the GIF metadata")]
         public void FollowsMetadata()

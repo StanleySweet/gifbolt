@@ -21,8 +21,6 @@ namespace GifBolt.Wpf
         private readonly string? _sourcePath;
         private readonly byte[]? _sourceBytes;
         private DispatcherTimer? _renderTimer;
-        private int _loadId;
-        private bool _startedRaised;
         private TimeSpan? _repeatDuration;
         private System.Diagnostics.Stopwatch? _playClock;
 
@@ -40,7 +38,7 @@ namespace GifBolt.Wpf
             this._sourcePath = path;
             this._sourceBytes = bytes;
             image.IsVisibleChanged += this.OnImageVisibilityChanged;
-            this.BeginLoad(onLoaded, onError);
+            this.BeginLoad(path, bytes, onLoaded, onError);
         }
 
         /// <summary>Raised after a frame was drawn, with its index.</summary>
@@ -64,20 +62,21 @@ namespace GifBolt.Wpf
         /// <summary>Gets the Image control being animated.</summary>
         protected Image Image { get; }
 
-        /// <summary>Gets a value indicating whether the controller was disposed.</summary>
-        protected bool IsDisposed { get; private set; }
+        /// <inheritdoc/>
+        protected sealed override void PostToUi(Action action) => this.Image.Dispatcher.BeginInvoke(action);
 
-        /// <summary>Creates the (unloaded) player for this rendering mode. Runs on a worker thread.</summary>
-        /// <returns>A new player.</returns>
-        protected abstract GifPlayer CreatePlayer();
+        // Created on first play, which only happens after loading.
+        private DispatcherTimer RenderTimer => this._renderTimer ??= this.CreateRenderTimer();
 
-        /// <summary>Optional work after the GIF is loaded, still on the worker thread.</summary>
-        protected virtual void PrepareInBackground()
+        private DispatcherTimer CreateRenderTimer()
         {
+            var timer = new DispatcherTimer(DispatcherPriority.Render)
+            {
+                Interval = TimeSpan.FromMilliseconds(GifPlayer.MinRenderIntervalMs),
+            };
+            timer.Tick += this.OnTimerTick;
+            return timer;
         }
-
-        /// <summary>Creates the visuals and assigns <see cref="Image"/>.Source. Runs on the UI thread.</summary>
-        protected abstract void AttachOnUi();
 
         /// <summary>Draws a frame. Runs on the UI thread.</summary>
         /// <param name="frameIndex">The frame to draw.</param>
@@ -96,18 +95,17 @@ namespace GifBolt.Wpf
                 return;
             }
 
-            bool fresh = !this._startedRaised;
             base.Play();
-            if (fresh)
-            {
-                this._startedRaised = true;
-                this._playClock = System.Diagnostics.Stopwatch.StartNew();
-                this.Started?.Invoke();
-            }
-
             this.RenderFrame(this.Player.CurrentFrame);
             this.FrameChanged?.Invoke(this.Player.CurrentFrame);
-            this._renderTimer?.Start();
+            this.RenderTimer.Start();
+        }
+
+        /// <inheritdoc/>
+        protected override void OnAnimationStarted()
+        {
+            this._playClock = System.Diagnostics.Stopwatch.StartNew();
+            this.Started?.Invoke();
         }
 
         /// <inheritdoc/>
@@ -126,7 +124,6 @@ namespace GifBolt.Wpf
         public override void Stop()
         {
             base.Stop();
-            this._startedRaised = false;
             this._renderTimer?.Stop();
         }
 
@@ -161,9 +158,8 @@ namespace GifBolt.Wpf
         /// <inheritdoc/>
         public override void Dispose()
         {
-            // Flag first so queued callbacks and ticks do nothing.
-            this.IsDisposed = true;
-            this._loadId = int.MinValue;
+            // State first so queued callbacks and ticks do nothing.
+            this.MarkDisposed();
             this.Image.IsVisibleChanged -= this.OnImageVisibilityChanged;
             this._renderTimer?.Stop();
             this._renderTimer = null;
@@ -193,81 +189,6 @@ namespace GifBolt.Wpf
             {
                 // The image may already be torn down.
             }
-        }
-
-        private void BeginLoad(Action? onLoaded, Action<Exception>? onError)
-        {
-            int id = unchecked(++this._loadId);
-
-            bool Stale() => this.IsDisposed || this._loadId != id;
-            void Post(Action action) => this.Image.Dispatcher.BeginInvoke(action);
-
-            System.Threading.Tasks.Task.Run(() =>
-            {
-                try
-                {
-                    if (Stale())
-                    {
-                        return;
-                    }
-
-                    GifPlayer player = this.CreatePlayer();
-                    if (!TryLoadSource(player, this._sourcePath, this._sourceBytes, out Exception? error))
-                    {
-                        if (!Stale())
-                        {
-                            Post(() => onError?.Invoke(error!));
-                        }
-
-                        return;
-                    }
-
-                    if (Stale())
-                    {
-                        player.Dispose();
-                        return;
-                    }
-
-                    this.Player = player;
-                    this.PrepareInBackground();
-
-                    Post(() =>
-                    {
-                        if (Stale())
-                        {
-                            return;
-                        }
-
-                        try
-                        {
-                            this.AttachOnUi();
-                            this._renderTimer = new DispatcherTimer(DispatcherPriority.Render)
-                            {
-                                Interval = TimeSpan.FromMilliseconds(GifPlayer.MinRenderIntervalMs),
-                            };
-                            this._renderTimer.Tick += this.OnTimerTick;
-
-                            // The context must exist, with the pending repeat behavior applied, before onLoaded plays.
-                            this.CreateContext();
-                            onLoaded?.Invoke();
-                        }
-                        catch (Exception ex)
-                        {
-                            if (!Stale())
-                            {
-                                onError?.Invoke(ex);
-                            }
-                        }
-                    });
-                }
-                catch (Exception ex)
-                {
-                    if (!Stale())
-                    {
-                        Post(() => onError?.Invoke(ex));
-                    }
-                }
-            });
         }
 
         private void OnTimerTick(object? sender, EventArgs e)

@@ -37,9 +37,53 @@ namespace GifBolt
         protected ScalingFilter CurrentScalingFilter { get; set; } = ScalingFilter.None;
 
         /// <summary>
+        /// The one place a controller's playback lifecycle is recorded. Every change goes through
+        /// <see cref="Transition"/>.
+        /// </summary>
+        protected enum ControllerState
+        {
+            /// <summary>Created; the GIF is still loading, there is no animation context yet.</summary>
+            Loading,
+
+            /// <summary>Loaded and at the first frame, not playing (also after a stop).</summary>
+            Ready,
+
+            /// <summary>Playing.</summary>
+            Playing,
+
+            /// <summary>Paused by the caller.</summary>
+            Paused,
+
+            /// <summary>Was playing and got paused because the image is hidden; showing it resumes playback.</summary>
+            Suspended,
+
+            /// <summary>Ran through all its repetitions.</summary>
+            Completed,
+
+            /// <summary>Released; nothing leaves this state.</summary>
+            Disposed,
+        }
+
+        /// <summary>
+        /// Gets the current playback state.
+        /// </summary>
+        protected ControllerState State { get; private set; } = ControllerState.Loading;
+
+        /// <summary>
         /// Gets a value indicating whether the animation ran through all its repetitions.
         /// </summary>
-        public bool IsComplete { get; private set; }
+        public bool IsComplete => this.State == ControllerState.Completed;
+
+        /// <summary>
+        /// Gets a value indicating whether the animation is playing.
+        /// </summary>
+        public bool IsPlaying => this.State == ControllerState.Playing;
+
+        /// <summary>
+        /// Gets a value indicating whether the controller was disposed. Loads that finish after this
+        /// are stale and must be dropped.
+        /// </summary>
+        protected bool IsDisposed => this.State == ControllerState.Disposed;
 
         /// <summary>
         /// Called once when the animation finishes all its repetitions.
@@ -61,8 +105,131 @@ namespace GifBolt
         /// </summary>
         protected void MarkComplete()
         {
-            this.IsComplete = true;
-            this.OnAnimationCompleted();
+            if (this.Transition(ControllerState.Completed))
+            {
+                this.OnAnimationCompleted();
+            }
+        }
+
+        /// <summary>
+        /// Moves to <paramref name="next"/>. A disposed controller stays disposed and a loading one can
+        /// only become ready or disposed.
+        /// </summary>
+        /// <param name="next">The state to enter.</param>
+        /// <returns>false when the move was refused.</returns>
+        private bool Transition(ControllerState next)
+        {
+            if (this.State == ControllerState.Disposed
+                || (this.State == ControllerState.Loading && next != ControllerState.Ready && next != ControllerState.Disposed))
+            {
+                return false;
+            }
+
+            this.State = next;
+            return true;
+        }
+
+        /// <summary>
+        /// Marks the controller disposed before anything is torn down, so queued callbacks and ticks do nothing.
+        /// </summary>
+        protected void MarkDisposed() => this.Transition(ControllerState.Disposed);
+
+        /// <summary>
+        /// Called when playback starts from the beginning: the first play, and the first one after a
+        /// stop or after the animation completed. Not called when resuming from a pause.
+        /// </summary>
+        protected virtual void OnAnimationStarted()
+        {
+        }
+
+        /// <summary>Creates the (unloaded) player. Runs on a worker thread.</summary>
+        /// <returns>A new player.</returns>
+        protected abstract GifPlayer CreatePlayer();
+
+        /// <summary>Optional work after the GIF is loaded, still on the worker thread. May throw to fail the load.</summary>
+        protected virtual void PrepareInBackground()
+        {
+        }
+
+        /// <summary>Creates the visuals and the render timer. Runs on the UI thread.</summary>
+        protected abstract void AttachOnUi();
+
+        /// <summary>Runs an action on the UI thread.</summary>
+        /// <param name="action">The action.</param>
+        protected abstract void PostToUi(Action action);
+
+        /// <summary>
+        /// Loads the GIF on a worker thread and finishes on the UI thread. A controller disposed in the
+        /// meantime drops the result, so a stale load never touches the UI or leaks its player.
+        /// </summary>
+        /// <param name="path">The file path, used when <paramref name="bytes"/> is null.</param>
+        /// <param name="bytes">The GIF data.</param>
+        /// <param name="onLoaded">Called on the UI thread when loading succeeded, after the context exists.</param>
+        /// <param name="onError">Called on the UI thread when loading failed.</param>
+        protected void BeginLoad(string? path, byte[]? bytes, Action? onLoaded, Action<Exception>? onError)
+        {
+            void Fail(Exception ex)
+            {
+                if (!this.IsDisposed)
+                {
+                    this.PostToUi(() => onError?.Invoke(ex));
+                }
+            }
+
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                try
+                {
+                    if (this.IsDisposed)
+                    {
+                        return;
+                    }
+
+                    GifPlayer player = this.CreatePlayer();
+                    if (!TryLoadSource(player, path, bytes, out Exception? error))
+                    {
+                        Fail(error!);
+                        return;
+                    }
+
+                    if (this.IsDisposed)
+                    {
+                        player.Dispose();
+                        return;
+                    }
+
+                    this.Player = player;
+                    this.PrepareInBackground();
+
+                    this.PostToUi(() =>
+                    {
+                        if (this.IsDisposed)
+                        {
+                            return;
+                        }
+
+                        try
+                        {
+                            this.AttachOnUi();
+
+                            // The context must exist, with the pending repeat behavior applied, before onLoaded plays.
+                            this.CreateContext();
+                            onLoaded?.Invoke();
+                        }
+                        catch (Exception ex)
+                        {
+                            if (!this.IsDisposed)
+                            {
+                                onError?.Invoke(ex);
+                            }
+                        }
+                    });
+                }
+                catch (Exception ex)
+                {
+                    Fail(ex);
+                }
+            });
         }
 
         /// <summary>
@@ -82,31 +249,20 @@ namespace GifBolt
         /// <param name="visible">Whether the image is visible now.</param>
         protected void SetVisible(bool visible)
         {
-            if (!visible && this.IsPlaying)
+            if (!visible && this.State == ControllerState.Playing)
             {
-                this._pausedByHiding = true;
                 this.Pause();
+                this.Transition(ControllerState.Suspended);
             }
-            else if (visible && this._pausedByHiding)
+            else if (visible && this.State == ControllerState.Suspended)
             {
-                this._pausedByHiding = false;
-                if (!this.IsPlaying)
-                {
-                    this.Play();
-                }
+                this.Play();
             }
         }
-
-        /// <summary>
-        /// Gets a value indicating whether the native animation context is playing.
-        /// </summary>
-        public bool IsPlaying =>
-            this.AnimationContext != System.IntPtr.Zero && GifPlayer.GetAnimationState(this.AnimationContext).IsPlaying != 0;
 
         private readonly Stopwatch _frameClock = new Stopwatch();
         private readonly Stopwatch _fpsClock = new Stopwatch();
         private int _fpsFrames;
-        private bool _pausedByHiding;
         private string? _pendingRepeatBehavior = "Forever";
 
         /// <summary>
@@ -141,6 +297,11 @@ namespace GifBolt
             if (this.AnimationContext == System.IntPtr.Zero)
             {
                 return false;
+            }
+
+            if (this.State == ControllerState.Loading)
+            {
+                this.Transition(ControllerState.Ready);
             }
 
             string? pending = this._pendingRepeatBehavior;
@@ -381,12 +542,22 @@ namespace GifBolt
                 return;
             }
 
-            this.IsComplete = false;
+            // Started is raised once per fresh play: not when resuming from a pause or from hiding.
+            bool fresh = this.State == ControllerState.Ready || this.State == ControllerState.Completed;
+            if (!this.Transition(ControllerState.Playing))
+            {
+                return;
+            }
+
             this.Player.Play();
             GifPlayer.SetAnimationPlaying(this.AnimationContext, true, false);
             this._frameClock.Restart();
             this._fpsClock.Restart();
             this._fpsFrames = 0;
+            if (fresh)
+            {
+                this.OnAnimationStarted();
+            }
         }
 
         /// <summary>
@@ -397,6 +568,11 @@ namespace GifBolt
             if (this.Player == null || this.AnimationContext == System.IntPtr.Zero)
             {
                 return;
+            }
+
+            if (this.State == ControllerState.Playing || this.State == ControllerState.Suspended)
+            {
+                this.Transition(ControllerState.Paused);
             }
 
             this.Player.Pause();
@@ -411,6 +587,12 @@ namespace GifBolt
             if (this.Player == null || this.AnimationContext == System.IntPtr.Zero)
             {
                 return;
+            }
+
+            // A completed animation stays completed until it is played or rewound.
+            if (this.State != ControllerState.Completed)
+            {
+                this.Transition(ControllerState.Ready);
             }
 
             this.Player.Stop();
@@ -429,7 +611,7 @@ namespace GifBolt
 
             bool wasPlaying = this.IsPlaying;
             this.Stop();
-            this.IsComplete = false;
+            this.Transition(ControllerState.Ready);
             if (wasPlaying)
             {
                 this.Play();
@@ -517,6 +699,7 @@ namespace GifBolt
         /// </summary>
         public virtual void Dispose()
         {
+            this.MarkDisposed();
             if (this.AnimationContext != System.IntPtr.Zero)
             {
                 GifPlayer.DestroyAnimationContext(this.AnimationContext);

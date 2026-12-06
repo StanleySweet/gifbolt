@@ -70,3 +70,121 @@ Feature: Animation controller base
     When I hide the controller
     And I show the controller
     Then the controller is not playing
+
+  Scenario: A new controller is loading and ignores playback calls
+    Given a controller without a player
+    Then the controller state is "Loading"
+    When I play the controller
+    Then the controller state is "Loading"
+    And the controller raised Started 0 times
+
+  Scenario: A loaded controller is ready, not playing
+    Given a controller with the sample GIF loaded
+    Then the controller state is "Ready"
+    And the controller does not report complete
+
+  Scenario: Play, pause and stop move through the states
+    Given a controller with the sample GIF loaded
+    When I play the controller
+    Then the controller state is "Playing"
+    When I pause the controller
+    Then the controller state is "Paused"
+    When I play the controller
+    Then the controller state is "Playing"
+    When I stop the controller
+    Then the controller state is "Ready"
+
+  Scenario: Pausing a controller that is not playing keeps it ready
+    Given a controller with the sample GIF loaded
+    When I pause the controller
+    Then the controller state is "Ready"
+    When I play the controller
+    Then the controller raised Started 1 time
+
+  Scenario: Started is raised once per fresh play, not when resuming
+    Given a controller with the sample GIF loaded
+    When I play the controller
+    And I pause the controller
+    And I play the controller
+    Then the controller raised Started 1 time
+    When I stop the controller
+    And I play the controller
+    Then the controller raised Started 2 times
+
+  Scenario: Completing raises Completed once and a new play starts again
+    Given a controller with the sample GIF loaded
+    When I play the controller
+    And the animation completes
+    Then the controller state is "Completed"
+    And the controller reports complete
+    And the controller is not playing
+    And the controller raised Completed 1 time
+    When I play the controller
+    Then the controller state is "Playing"
+    And the controller does not report complete
+    And the controller raised Started 2 times
+
+  Scenario: Stopping a completed animation keeps it completed, rewinding clears it
+    Given a controller with the sample GIF loaded
+    When I play the controller
+    And the animation completes
+    And I stop the controller
+    Then the controller reports complete
+    When I rewind the controller
+    Then the controller state is "Ready"
+    And the controller does not report complete
+
+  Scenario: Rewinding keeps a playing animation playing and starts it again
+    Given a controller with the sample GIF loaded
+    When I play the controller
+    And I rewind the controller
+    Then the controller state is "Playing"
+    And the controller raised Started 2 times
+
+  Scenario: Hiding suspends a playing animation and showing resumes it without a new Started
+    Given a controller with the sample GIF loaded
+    When I play the controller
+    And I hide the controller
+    Then the controller state is "Suspended"
+    When I show the controller
+    Then the controller state is "Playing"
+    And the controller raised Started 1 time
+
+  Scenario: Hiding a paused animation changes nothing
+    Given a controller with the sample GIF loaded
+    When I play the controller
+    And I pause the controller
+    And I hide the controller
+    Then the controller state is "Paused"
+
+  Scenario: Pausing a suspended animation is the caller's choice and showing does not resume it
+    Given a controller with the sample GIF loaded
+    When I play the controller
+    And I hide the controller
+    And I pause the controller
+    And I show the controller
+    Then the controller state is "Paused"
+
+  Scenario: Disposed is final
+    Given a controller with the sample GIF loaded
+    When I play the controller
+    And I dispose the controller
+    And I play the controller
+    Then the controller state is "Disposed"
+    And the controller raised Completed 0 times
+
+  Scenario: A load that finishes becomes ready and calls back
+    Given a controller loading the sample GIF with the worker held back
+    Then the controller state is "Loading"
+    When the worker finishes loading
+    And the UI thread runs the posted work
+    Then the controller state is "Ready"
+    And the load callback ran 1 time
+
+  Scenario: A load that finishes after dispose is dropped
+    Given a controller loading the sample GIF with the worker held back
+    When I dispose the controller
+    And the worker finishes loading
+    And the UI thread runs the posted work
+    Then the controller state is "Disposed"
+    And the load callback ran 0 times
