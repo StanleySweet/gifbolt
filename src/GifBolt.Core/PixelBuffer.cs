@@ -47,6 +47,9 @@ namespace GifBolt
         /// </summary>
         public bool IsValid => this._handle != IntPtr.Zero;
 
+        /// <summary>Gets a pointer to the native pixel data, valid until <see cref="Dispose"/>; zero when invalid.</summary>
+        public IntPtr DataPointer => this._handle == IntPtr.Zero ? IntPtr.Zero : Internal.Native.gb_pixel_buffer_get_data(this._handle);
+
         internal IntPtr GetHandleForTests() => this._handle;
 
         /// <summary>

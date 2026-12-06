@@ -173,22 +173,33 @@ namespace GifBolt.Wpf
 
             try
             {
-                // Always clear bitmap first to prevent background flicker between frames
-                this.FillTransparent(this._writeableBitmap.PixelWidth, this._writeableBitmap.PixelHeight);
-
-                // Single consolidate call to get frame pixels (avoids duplicate scaling logic)
-                byte[]? bgraPixels = this.GetFramePixels(
-                    frameIndex, this._writeableBitmap.PixelWidth, this._writeableBitmap.PixelHeight, out int outWidth, out int outHeight);
-
-                // Only render frame data if we have valid pixels
-                if (bgraPixels != null && bgraPixels.Length > 0 && !this.IsDisposed)
+                int bw = this._writeableBitmap.PixelWidth;
+                int bh = this._writeableBitmap.PixelHeight;
+                if (!this.TryGetFrameBuffer(frameIndex, bw, bh, out int outWidth, out int outHeight, out PixelBuffer buffer))
                 {
-                    // Write frame pixels to bitmap
+                    buffer.Dispose();
+                    return;
+                }
+
+                try
+                {
+                    if (this.IsDisposed || outWidth > bw || outHeight > bh)
+                    {
+                        return;
+                    }
+
+                    // A frame that covers the whole bitmap overwrites it; only a smaller one needs the clear.
+                    if (outWidth != bw || outHeight != bh)
+                    {
+                        this.FillTransparent(bw, bh);
+                    }
+
                     this._writeableBitmap.WritePixels(
-                        new Int32Rect(0, 0, outWidth, outHeight),
-                        bgraPixels,
-                        outWidth * 4,
-                        0);
+                        new Int32Rect(0, 0, outWidth, outHeight), buffer.DataPointer, buffer.SizeInBytes, outWidth * 4);
+                }
+                finally
+                {
+                    buffer.Dispose();
                 }
             }
             catch (Exception ex)

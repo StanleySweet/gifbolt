@@ -348,23 +348,24 @@ namespace GifBolt
         /// <param name="displayHeight">The target height; below 10 the native size is used.</param>
         /// <param name="width">The width of the returned pixels.</param>
         /// <param name="height">The height of the returned pixels.</param>
-        /// <returns>The pixels, or null when decoding failed.</returns>
-        protected byte[]? GetFramePixels(int frameIndex, int displayWidth, int displayHeight, out int width, out int height)
+        /// <param name="buffer">The native pixel buffer; the caller disposes it.</param>
+        /// <returns>True when a non-empty buffer was produced.</returns>
+        protected bool TryGetFrameBuffer(int frameIndex, int displayWidth, int displayHeight, out int width, out int height, out PixelBuffer buffer)
         {
             width = 0;
             height = 0;
+            buffer = default;
             GifPlayer? player = this.Player;
             if (player == null)
             {
-                return null;
+                return false;
             }
 
-            PixelBuffer buffer;
             if (this.CurrentScalingFilter == ScalingFilter.None)
             {
                 if (!player.TryGetFramePixelsBgra32PremultipliedBuffer(frameIndex, out buffer))
                 {
-                    return null;
+                    return false;
                 }
 
                 width = player.Width;
@@ -381,13 +382,31 @@ namespace GifBolt
                 if (!player.TryGetFramePixelsBgra32PremultipliedScaledBuffer(
                     frameIndex, displayWidth, displayHeight, out buffer, out width, out height, filter: this.CurrentScalingFilter))
                 {
-                    return null;
+                    return false;
                 }
+            }
+
+            return buffer.IsValid && buffer.SizeInBytes > 0;
+        }
+
+        /// <summary>Like <see cref="TryGetFrameBuffer"/> but copies the pixels to a managed array.</summary>
+        /// <param name="frameIndex">The frame to decode.</param>
+        /// <param name="displayWidth">The target width.</param>
+        /// <param name="displayHeight">The target height.</param>
+        /// <param name="width">The width of the returned pixels.</param>
+        /// <param name="height">The height of the returned pixels.</param>
+        /// <returns>The pixels, or null when decoding failed.</returns>
+        protected byte[]? GetFramePixels(int frameIndex, int displayWidth, int displayHeight, out int width, out int height)
+        {
+            if (!this.TryGetFrameBuffer(frameIndex, displayWidth, displayHeight, out width, out height, out PixelBuffer buffer))
+            {
+                buffer.Dispose();
+                return null;
             }
 
             try
             {
-                return buffer.IsValid && buffer.SizeInBytes > 0 ? buffer.ToArray() : null;
+                return buffer.ToArray();
             }
             finally
             {
