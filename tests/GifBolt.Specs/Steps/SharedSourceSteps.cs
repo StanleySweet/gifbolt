@@ -106,8 +106,6 @@ namespace GifBolt.Specs
 
         private static byte[][] Frames(GifPlayer player)
         {
-            // Frames compose onto a running canvas: start every pass from a clean one, as looping playback does.
-            player.ResetCanvas();
             var frames = new byte[player.FrameCount][];
             for (int i = 0; i < frames.Length; i++)
             {

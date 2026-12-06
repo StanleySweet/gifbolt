@@ -146,7 +146,7 @@ class GifDecoder::Impl
     uint32_t MAX_CACHED_FRAMES = 10;  ///< Maximum frames to cache in memory
     std::vector<GifFrame> _frameCache;   ///< LRU cache for decoded frames
     std::vector<uint32_t> _cachedFrameIndices;  ///< Indices of frames in cache (for LRU tracking)
-    std::vector<bool> _frameDecoded;  ///< Track which frames have been decoded
+    int64_t _lastComposed = -1;  ///< Index of the frame _canvas currently shows, -1 when the canvas is blank
     std::vector<uint32_t> _canvas;    ///< Accumulated canvas for frame composition
     DisposalMethod _previousDisposal = DisposalMethod::None;  ///< Previous frame disposal
     uint32_t _prevFrameWidth = 0;
@@ -222,7 +222,8 @@ class GifDecoder::Impl
     GifFileType* OpenGif(int& error, std::shared_ptr<void>& userDataHolder);
     void BackgroundSlurp();                        ///< Background thread function
     void WaitForSlurp();                           ///< Wait for background slurp to complete
-    void EnsureFrameDecoded(uint32_t frameIndex);  ///< Decode frame on-demand
+    void ComposeUpTo(uint32_t frameIndex);  ///< Bring _canvas to frameIndex; caller holds _decodeMutex
+    void ResetComposition();  ///< Blank _canvas and disposal state; caller holds _decodeMutex
     void DecodeFrame(GifFileType* gif, uint32_t frameIndex);
     void ApplyColorMap(const GifByteType* raster, const ColorMapObject* colorMap,
                        std::vector<uint32_t>& pixels, int width, int height,
@@ -328,7 +329,7 @@ void GifDecoder::Impl::ResetState()
     this->_source.reset();
     this->_frameCache.clear();
     this->_cachedFrameIndices.clear();
-    this->_frameDecoded.clear();
+    this->_lastComposed = -1;
     this->_canvas.clear();
     this->_bgraPremultipliedCache.clear();
     this->_looping = false;
@@ -357,7 +358,7 @@ bool GifDecoder::Impl::AttachSource(std::shared_ptr<GifSource> source)
     this->_height = source->height;
     this->_backgroundColor = source->backgroundColor;
     this->_looping = source->looping;
-    this->_frameDecoded.assign(this->_frameCount, false);
+    this->_lastComposed = -1;
     this->_canvas.assign(static_cast<size_t>(this->_width) * this->_height, 0x00000000);
     this->_slurpComplete = true;
     return true;
@@ -458,7 +459,7 @@ void GifDecoder::Impl::BackgroundSlurp()
         this->_source = std::move(source);
 
         // Initialize frame storage: use LRU cache instead of storing all frames
-        this->_frameDecoded.resize(this->_frameCount, false);
+        this->_lastComposed = -1;
         this->_frameCache.clear();
         this->_cachedFrameIndices.clear();
         this->_canvas.resize(this->_width * this->_height, 0x00000000);
@@ -476,37 +477,47 @@ void GifDecoder::Impl::WaitForSlurp()
     }
 }
 
-void GifDecoder::Impl::EnsureFrameDecoded(uint32_t frameIndex)
+void GifDecoder::Impl::ResetComposition()
 {
-    // Wait for background slurp to complete
-    this->WaitForSlurp();
+    // Transparent, not the GIF background colour: renderers compose over their own background.
+    std::fill(this->_canvas.begin(), this->_canvas.end(), 0x00000000);
+    this->_previousDisposal = DisposalMethod::None;
+    this->_previousCanvas.clear();
+    this->_prevFrameWidth = 0;
+    this->_prevFrameHeight = 0;
+    this->_prevFrameOffsetX = 0;
+    this->_prevFrameOffsetY = 0;
+    this->_lastComposed = -1;
+}
 
-    if (this->_slurpFailed || !this->_gif)
+void GifDecoder::Impl::ComposeUpTo(uint32_t frameIndex)
+{
+    // Frames compose onto one canvas, each on top of the previous one (disposal methods).
+    // The canvas can only move forward: any other request restarts from a blank canvas.
+    if (this->_lastComposed == static_cast<int64_t>(frameIndex))
     {
         return;
     }
 
-    if (frameIndex >= this->_frameCount || this->_frameDecoded[frameIndex])
+    if (this->_lastComposed > static_cast<int64_t>(frameIndex))
     {
-        return;
+        this->ResetComposition();
     }
 
-    // Frames compose onto one canvas, so they decode sequentially, each depending on the previous.
-    std::lock_guard<std::mutex> lock(this->_decodeMutex);
-
-    // Sequential decode up to requested frame (required for correct composition)
-    for (uint32_t i = 0; i <= frameIndex; ++i)
+    for (int64_t i = this->_lastComposed + 1; i <= static_cast<int64_t>(frameIndex); ++i)
     {
-        if (!this->_frameDecoded[i])
-        {
-            this->DecodeFrame(this->_gif, i);
-            this->_frameDecoded[i] = true;
-        }
+        this->DecodeFrame(this->_gif, static_cast<uint32_t>(i));
+        this->_lastComposed = i;
     }
 }
 
 GifFrame& GifDecoder::Impl::GetOrDecodeFrame(uint32_t frameIndex)
 {
+    // Wait for background slurp to complete
+    this->WaitForSlurp();
+
+    std::lock_guard<std::mutex> lock(this->_decodeMutex);
+
     // Check if frame is already in cache
     for (size_t i = 0; i < this->_cachedFrameIndices.size(); ++i)
     {
@@ -523,18 +534,16 @@ GifFrame& GifDecoder::Impl::GetOrDecodeFrame(uint32_t frameIndex)
         }
     }
 
-    // Frame not in cache - need to decode it
-    // First ensure frame is decoded to get raw pixel data
-    this->EnsureFrameDecoded(frameIndex);
-
-    // Create or get the frame from the full decode buffer
+    // Frame not in cache: compose the canvas up to it (from a blank canvas when it is not the next one)
     GifFrame newFrame;
-    if (frameIndex < this->_frameDecoded.size() && this->_frameDecoded[frameIndex])
+    if (!this->_slurpFailed && this->_gif && frameIndex < this->_frameCount)
     {
+        this->ComposeUpTo(frameIndex);
+
         // Frame was decoded - get it from the GIF structure
         SavedImage* image = &this->_gif->SavedImages[frameIndex];
 
-        // Copy pixel data (assuming it was already set in EnsureFrameDecoded)
+        // Copy pixel data
         newFrame.width = this->_width;      // Full canvas width for composed frame
         newFrame.height = this->_height;    // Full canvas height for composed frame
         newFrame.offsetX = 0;               // Composed frame is already on full canvas
@@ -558,8 +567,7 @@ GifFrame& GifDecoder::Impl::GetOrDecodeFrame(uint32_t frameIndex)
             }
         }
 
-        // Deep copy the pixel data from _canvas to prevent stale data on loop
-        // _canvas is reused across frame compositions, so we must copy the data
+        // _canvas is reused across frame compositions, so the cached frame gets its own copy
         newFrame.pixels = std::vector<uint32_t>(this->_canvas.begin(), this->_canvas.end());
     }
 
@@ -626,16 +634,7 @@ void GifDecoder::Impl::DecodeFrame(GifFileType* gif, uint32_t frameIndex)
     // Compose frame onto canvas for this frame
     ComposeFrame(frame, _canvas);
 
-    // Store the composed frame result as the final frame pixels
-    GifFrame composedFrame = frame;
-    composedFrame.width = _width;
-    composedFrame.height = _height;
-    composedFrame.offsetX = 0;
-    composedFrame.offsetY = 0;
-    // Move canvas to avoid copying millions of pixels
-    composedFrame.pixels = _canvas;  // Still copy here for composition continuity
-
-    // Note: We don't store in _frames anymore - that's handled by GetOrDecodeFrame in the cache
+    // The composed result lives in _canvas; GetOrDecodeFrame copies it into the cache.
 }
 
 void GifDecoder::Impl::ApplyColorMap(const GifByteType* raster, const ColorMapObject* colorMap,
@@ -1127,12 +1126,8 @@ void GifDecoder::Impl::PrefetchLoop()
         {
             uint32_t targetFrame = (currentFrame + ahead) % _frameCount;
 
-            // Check if already decoded
-            if (!_frameDecoded[targetFrame])
-            {
-                // Decode frame in background
-                EnsureFrameDecoded(targetFrame);
-            }
+            // Decodes into the frame cache unless it is already there
+            GetOrDecodeFrame(targetFrame);
         }
 
         // Sleep briefly to avoid busy loop
@@ -1171,24 +1166,12 @@ void GifDecoder::ResetCanvas()
     {
         std::lock_guard<std::mutex> lock(this->_pImpl->_decodeMutex);
 
-        // Clear canvas to transparent (0x00000000)
-        // Note: GIF background color is NOT used here because modern renderers
-        // compose GIFs over their own backgrounds. Using transparent allows proper compositing.
-        std::fill(this->_pImpl->_canvas.begin(), this->_pImpl->_canvas.end(), 0x00000000);
-
-        // Reset disposal state
-        this->_pImpl->_previousDisposal = DisposalMethod::None;
-        this->_pImpl->_previousCanvas.clear();
-        this->_pImpl->_prevFrameWidth = 0;
-        this->_pImpl->_prevFrameHeight = 0;
-        this->_pImpl->_prevFrameOffsetX = 0;
-        this->_pImpl->_prevFrameOffsetY = 0;
+        this->_pImpl->ResetComposition();
 
         // Clear ALL caches to force complete re-composition from clean canvas
         this->_pImpl->_frameCache.clear();
         this->_pImpl->_cachedFrameIndices.clear();
         this->_pImpl->_bgraPremultipliedCache.clear();
-        std::fill(this->_pImpl->_frameDecoded.begin(), this->_pImpl->_frameDecoded.end(), false);
     }
 }
 

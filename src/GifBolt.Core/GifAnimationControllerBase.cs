@@ -468,7 +468,6 @@ namespace GifBolt
             if (result.NextFrame == 0 && player.CurrentFrame > 0)
             {
                 this._decodeAhead?.Invalidate();
-                player.ResetCanvas();
             }
 
             player.CurrentFrame = result.NextFrame;
@@ -666,7 +665,6 @@ namespace GifBolt
             }
 
             this._decodeAhead?.Invalidate();
-            this.Player.ResetCanvas();
             this.Player.CurrentFrame = frameIndex;
             GifPlayer.SetAnimationCurrentFrame(this.AnimationContext, frameIndex);
         }

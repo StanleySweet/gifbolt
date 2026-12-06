@@ -81,7 +81,6 @@ namespace GifBolt.Specs
                 {
                     // What the controller does when the animation wraps.
                     this._ahead.Invalidate();
-                    this._player.ResetCanvas();
                 }
 
                 this.RequestAndWait(frame);
