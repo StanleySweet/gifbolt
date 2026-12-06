@@ -106,3 +106,42 @@ TEST_CASE("A frame returned by GetFrame survives the cache evicting it", "[GifDe
     REQUIRE(held->pixels == expected);
     REQUIRE(held->pixels != small.GetFrame(3)->pixels);
 }
+
+TEST_CASE("HasTransparency reflects the graphic control extensions", "[GifDecoder][Transparency]")
+{
+    struct Case
+    {
+        const char* path;
+        bool expected;
+    };
+    const Case cases[] = {
+        {"assets/opaque.gif", false},
+        {"assets/transparent.gif", true},
+        {"assets/transparent_last_frame.gif", true},  // only the last frame sets the flag
+        {"assets/sample.gif", true},
+        {"assets/large.gif", true},
+    };
+    for (const Case& c : cases)
+    {
+        DYNAMIC_SECTION(c.path)
+        {
+            GifDecoder decoder;
+            REQUIRE(decoder.LoadFromFile(c.path));
+            REQUIRE(decoder.HasTransparency() == c.expected);
+            // Stable after frames were decoded, and for a decoder sharing the source
+            decoder.GetFrame(0);
+            REQUIRE(decoder.HasTransparency() == c.expected);
+            GifDecoder other;
+            REQUIRE(other.AttachSource(decoder.ShareSource()));
+            REQUIRE(other.HasTransparency() == c.expected);
+        }
+    }
+}
+
+TEST_CASE("HasTransparency is false without a GIF", "[GifDecoder][Transparency]")
+{
+    GifDecoder decoder;
+    REQUIRE_FALSE(decoder.HasTransparency());
+    REQUIRE_FALSE(decoder.LoadFromFile("nonexistent.gif"));
+    REQUIRE_FALSE(decoder.HasTransparency());
+}

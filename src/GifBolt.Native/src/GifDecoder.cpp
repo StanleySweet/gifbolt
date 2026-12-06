@@ -159,6 +159,7 @@ class GifDecoder::Impl
     uint32_t _height = 0;
     uint32_t _backgroundColor = 0xFF000000;  ///< Default: opaque black
     bool _looping = false;
+    bool _hasTransparency = false;  ///< Any frame has a GCE transparent index; set once before publish
     std::vector<uint8_t> _bgraPremultipliedCache;  ///< Cache for BGRA premultiplied pixels
     std::vector<uint8_t> _scaledCache;             ///< Scaled output of GetFramePixelsBGRA32PremultipliedScaled (per decoder)
     std::shared_ptr<Renderer::IDeviceCommandContext> _deviceContext;  ///< GPU context for scaling
@@ -340,6 +341,7 @@ void GifDecoder::Impl::ResetState()
     this->_canvas.clear();
     this->_bgraPremultipliedCache.clear();
     this->_looping = false;
+    this->_hasTransparency = false;
     this->_frameCount = 0;
     this->_width = 0;
     this->_height = 0;
@@ -365,6 +367,7 @@ bool GifDecoder::Impl::AttachSource(std::shared_ptr<GifSource> source)
     this->_height = source->height;
     this->_backgroundColor = source->backgroundColor;
     this->_looping = source->looping;
+    this->_hasTransparency = source->hasTransparency;
     this->_lastComposed = -1;
     this->_canvas.assign(static_cast<size_t>(this->_width) * this->_height, 0x00000000);
     this->_slurpComplete.store(true, std::memory_order_release);
@@ -461,6 +464,24 @@ void GifDecoder::Impl::BackgroundSlurp()
             }
         }
 
+        // Transparency comes from the graphic control extensions, not from composed frames
+        for (int i = 0; i < gif->ImageCount && !this->_hasTransparency; ++i)
+        {
+            const SavedImage* image = &gif->SavedImages[i];
+            for (int j = 0; j < image->ExtensionBlockCount; ++j)
+            {
+                const ExtensionBlock* ext = &image->ExtensionBlocks[j];
+                if (ext->Function == GRAPHICS_EXT_FUNC_CODE && ext->ByteCount >= 4)
+                {
+                    if (ext->Bytes[0] & 0x01)
+                    {
+                        this->_hasTransparency = true;
+                    }
+                    break;
+                }
+            }
+        }
+
         auto source = std::make_shared<GifSource>();
         source->gif = gif;
         source->userData = userData;
@@ -469,6 +490,7 @@ void GifDecoder::Impl::BackgroundSlurp()
         source->height = this->_height;
         source->backgroundColor = this->_backgroundColor;
         source->looping = this->_looping;
+        source->hasTransparency = this->_hasTransparency;
         this->_source = std::move(source);
 
         // Initialize frame storage: use LRU cache instead of storing all frames
@@ -879,23 +901,8 @@ bool GifDecoder::HasTransparency() const
         return false;
     }
     _pImpl->WaitForSlurp();
-    if (_pImpl->_frameCount == 0)
-    {
-        return false;
-    }
-
-    // Check if any frame has a valid transparent color index
-    // This is an inexpensive check before we even look at pixels
-    for (uint32_t i = 0; i < _pImpl->_frameCount; ++i)
-    {
-        // If any frame has a transparent color index, the GIF uses transparency
-        if (_pImpl->GetOrDecodeFrame(i)->transparentIndex >= 0)
-        {
-            return true;
-        }
-    }
-
-    return false;
+    // Computed once when the load was published
+    return _pImpl->_slurpFailed ? false : _pImpl->_hasTransparency;
 }
 
 void GifBolt::GifDecoder::SetMinFrameDelayMs(uint32_t minDelayMs)

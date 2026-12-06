@@ -36,6 +36,19 @@ namespace GifBolt.Specs
         [Then("the player reports a native handle")]
         public void Handle() => Assert.NotEqual(IntPtr.Zero, this._player.NativeDecoderHandle);
 
+        [Given("a player with the fixture GIF \"([a-z_]+)\" loaded")]
+        public void GivenFixtureLoaded(string name)
+        {
+            this._player = new GifPlayer();
+            Assert.True(this._player.Load(System.IO.Path.Combine(AppContext.BaseDirectory, "assets", name + ".gif")));
+        }
+
+        [Then("the player reports transparency")]
+        public void ReportsTransparency() => Assert.True(this._player.HasTransparency);
+
+        [Then("the player reports no transparency")]
+        public void ReportsNoTransparency() => Assert.False(this._player.HasTransparency);
+
         [Then("the transparency flag can be read")]
         public void Transparency() => _ = this._player.HasTransparency;
 

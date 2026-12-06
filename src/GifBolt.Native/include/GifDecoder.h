@@ -53,6 +53,7 @@ struct GifSource
     uint32_t height = 0;             ///< Canvas height
     uint32_t backgroundColor = 0;    ///< Background color (ABGR)
     bool looping = false;            ///< Whether the GIF carries a looping extension
+    bool hasTransparency = false;    ///< Whether any frame sets a transparent color index
     GifSource() = default;
     GifSource(const GifSource&) = delete;
     GifSource& operator=(const GifSource&) = delete;

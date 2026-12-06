@@ -6,6 +6,7 @@ This folder contains GIF test files for validating the decoder.
 
 - **sample.gif** (335 KB) - Primary test GIF used by all automated tests
 - **large.gif** (121 KB) - 500x500, 24 frames, used by the WPF benchmark (generated with Pillow: moving circles over a gradient)
+- **opaque.gif**, **transparent.gif**, **transparent_last_frame.gif** - 2x2 fixtures for HasTransparency: no transparent index, transparent index on every frame, on the last frame only (hand-built with a script, no tool needed)
 
 ## Large Test Files (Not Committed)
 

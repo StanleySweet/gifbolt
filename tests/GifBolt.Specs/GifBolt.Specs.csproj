@@ -26,5 +26,8 @@
     <Content Include="$(NativeLibDir)/GifBolt.Native.dll" Condition="Exists('$(NativeLibDir)/GifBolt.Native.dll')" CopyToOutputDirectory="PreserveNewest" Link="%(Filename)%(Extension)" />
     <Content Include="../assets/sample.gif" CopyToOutputDirectory="PreserveNewest" Link="assets/sample.gif" />
     <Content Include="../assets/large.gif" CopyToOutputDirectory="PreserveNewest" Link="assets/large.gif" />
+    <Content Include="../assets/opaque.gif" CopyToOutputDirectory="PreserveNewest" Link="assets/opaque.gif" />
+    <Content Include="../assets/transparent.gif" CopyToOutputDirectory="PreserveNewest" Link="assets/transparent.gif" />
+    <Content Include="../assets/transparent_last_frame.gif" CopyToOutputDirectory="PreserveNewest" Link="assets/transparent_last_frame.gif" />
   </ItemGroup>
 </Project>
