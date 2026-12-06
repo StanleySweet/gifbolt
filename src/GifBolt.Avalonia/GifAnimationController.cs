@@ -27,17 +27,8 @@ namespace GifBolt.Avalonia
         private readonly Image _image;
         private WriteableBitmap? _writeableBitmap;
         private DispatcherTimer? _animationTimer;
-        private Stopwatch? _frameTimer;
         private bool _wasPlayingBeforeHidden;
-        private ScalingFilter _scalingFilter = ScalingFilter.None;
         private byte[]? _frameBuffer;
-        private bool _isPlaying;  // Track playback state
-        private int _repeatCount;  // Track repeat count
-
-        // FPS diagnostics
-        private Stopwatch? _fpsStopwatch;
-        private int _frameCount;
-        private long _lastRenderTimeMs;
 
         /// <summary>
         /// Gets the width of the GIF in pixels.
@@ -53,15 +44,6 @@ namespace GifBolt.Avalonia
         /// Gets the total number of frames in the GIF.
         /// </summary>
         public int FrameCount => this.Player?.FrameCount ?? 0;
-
-        /// <summary>
-        /// Gets or sets the repeat count for the animation.
-        /// </summary>
-        public int RepeatCount
-        {
-            get => this._repeatCount;
-            set => this._repeatCount = value;
-        }
 
         /// <summary>
         /// Initializes a new instance of the <see cref="GifAnimationController"/> class.
@@ -118,7 +100,7 @@ namespace GifBolt.Avalonia
                     byte[]? initialPixels = null;
 
                     // Check if scaling is disabled (None filter) or enabled
-                    if (this._scalingFilter == ScalingFilter.None)
+                    if (this.CurrentScalingFilter == ScalingFilter.None)
                     {
                         // Use native GIF resolution without scaling
                         wb = new WriteableBitmap(
@@ -154,7 +136,7 @@ namespace GifBolt.Avalonia
                             out var scaledPixelBuffer,
                             out int outWidth,
                             out int outHeight,
-                            filter: this._scalingFilter) &&
+                            filter: this.CurrentScalingFilter) &&
                             scaledPixelBuffer.IsValid && scaledPixelBuffer.SizeInBytes > 0)
                         {
                             wb = new WriteableBitmap(
@@ -195,6 +177,8 @@ namespace GifBolt.Avalonia
                             };
                             this._animationTimer.Tick += this.OnRenderTick;
 
+                            this.CreateContext();
+
                             onLoaded?.Invoke();
                         });
                     }
@@ -207,40 +191,6 @@ namespace GifBolt.Avalonia
         }
 
         /// <summary>
-        /// Sets the repeat behavior for the animation.
-        /// </summary>
-        /// <remarks>
-        /// Parses the repeat behavior string and updates the repeat strategy and count accordingly.
-        /// Valid formats: "Forever", "3x" (repeat N times), "0x" (use GIF metadata).
-        /// </remarks>
-        /// <param name="repeatBehavior">The repeat behavior string.</param>
-        public override void SetRepeatBehavior(string repeatBehavior)
-        {
-            if (this.Player == null)
-            {
-                return;
-            }
-
-            this.RepeatCount = this.Player.ComputeRepeatCount(repeatBehavior);
-        }
-
-        /// <summary>
-        /// Sets the minimum frame delay (in milliseconds).
-        /// </summary>
-        /// <remarks>
-        /// Frames will not be rendered faster than this interval, even if the GIF
-        /// specifies shorter frame delays.
-        /// </remarks>
-        /// <param name="minDelayMs">The minimum frame delay in milliseconds.</param>
-        public void SetMinFrameDelayMs(int minDelayMs)
-        {
-            if (this.Player != null && minDelayMs > 0)
-            {
-                this.Player.MinFrameDelayMs = minDelayMs;
-            }
-        }
-
-        /// <summary>
         /// Sets the scaling filter used when resizing frames.
         /// </summary>
         /// <remarks>
@@ -249,19 +199,19 @@ namespace GifBolt.Avalonia
         /// <param name="filter">The scaling filter (Nearest, Bilinear, Bicubic, Lanczos).</param>
         public override void SetScalingFilter(ScalingFilter filter)
         {
-            if (this._scalingFilter == filter)
+            if (this.CurrentScalingFilter == filter)
             {
                 return; // No change
             }
 
             // Pause during filter change to avoid race conditions with the animation timer
-            bool wasPlaying = this._isPlaying;
+            bool wasPlaying = this.IsPlaying;
             if (wasPlaying)
             {
                 this.Pause();
             }
 
-            this._scalingFilter = filter;
+            this.CurrentScalingFilter = filter;
 
             // If we have a valid player and bitmap, reinitialize for the new filter
             if (this.Player != null && this._writeableBitmap != null && this._image != null)
@@ -322,29 +272,12 @@ namespace GifBolt.Avalonia
         /// </remarks>
         public override void Play()
         {
-            if (this.Player == null)
+            if (this.Player == null || this.AnimationContext == System.IntPtr.Zero)
             {
                 return;
             }
 
-            this.Player.Play();
-            this._isPlaying = true;
-
-            // Start high-precision frame timer
-            if (this._frameTimer == null)
-            {
-                this._frameTimer = new Stopwatch();
-            }
-            this._frameTimer.Restart();
-
-            // Initialize FPS stopwatch
-            if (this._fpsStopwatch == null)
-            {
-                this._fpsStopwatch = new Stopwatch();
-            }
-            this._fpsStopwatch.Restart();
-            this._frameCount = 0;
-            this._lastRenderTimeMs = 0;
+            base.Play();
 
             if (this._writeableBitmap != null)
             {
@@ -353,37 +286,26 @@ namespace GifBolt.Avalonia
 
             if (this._animationTimer != null)
             {
-                // Use a fixed, fast timer for smooth rendering
-                // Frame advancement is calculated based on actual elapsed time, not timer interval
                 this._animationTimer.Interval = TimeSpan.FromMilliseconds(GifPlayer.MinRenderIntervalMs);
                 this._animationTimer.Start();
             }
         }
 
         /// <summary>
-        /// Pauses playback of the animation.
+        /// Pauses playback of the animation, keeping the current frame.
         /// </summary>
-        /// <remarks>
-        /// Stops the animation timer but preserves the current frame position.
-        /// </remarks>
         public override void Pause()
         {
-            this.Player?.Pause();
-            this._isPlaying = false;
+            base.Pause();
             this._animationTimer?.Stop();
-            this._frameTimer?.Stop();
         }
 
         /// <summary>
         /// Stops playback and resets to the first frame.
         /// </summary>
-        /// <remarks>
-        /// Completely halts animation and resets the player to the beginning.
-        /// </remarks>
         public override void Stop()
         {
-            this.Player?.Stop();
-            this._isPlaying = false;
+            base.Stop();
             this._animationTimer?.Stop();
         }
 
@@ -408,7 +330,7 @@ namespace GifBolt.Avalonia
                 bool success;
 
                 // Check if scaling is disabled or enabled
-                if (this._scalingFilter == ScalingFilter.None)
+                if (this.CurrentScalingFilter == ScalingFilter.None)
                 {
                     // Use native resolution without scaling
                     if (this.Player.TryGetFramePixelsBgra32PremultipliedBuffer(frameIndex, out var pixelBuffer) &&
@@ -437,7 +359,7 @@ namespace GifBolt.Avalonia
                         out var scaledPixelBuffer,
                         out int outWidth,
                         out int outHeight,
-                        filter: this._scalingFilter) &&
+                        filter: this.CurrentScalingFilter) &&
                         scaledPixelBuffer.IsValid && scaledPixelBuffer.SizeInBytes > 0)
                     {
                         bgraPixels = scaledPixelBuffer.ToArray();
@@ -473,83 +395,32 @@ namespace GifBolt.Avalonia
         }
 
         /// <summary>
-        /// Handles the animation timer tick event.
+        /// Handles the animation timer tick event: advances the native context and renders a due frame.
         /// </summary>
-        /// <remarks>
-        /// Called at regular intervals to advance frames and update the display.
-        /// Respects frame delays and repeat behavior.
-        /// </remarks>
         private void OnRenderTick(object? sender, EventArgs e)
         {
-            if (this.Player == null || !this._isPlaying || this._writeableBitmap == null || this._animationTimer == null || this._frameTimer == null)
+            if (this._writeableBitmap == null)
             {
                 return;
             }
 
             try
             {
-                // Get the frame delay for the current frame
-                int frameDelayMs = this.Player.GetFrameDelayMs(this.Player.CurrentFrame);
-                if (frameDelayMs <= 0)
+                if (this.AdvanceTick(out int frame, out int delayMs) != TickResult.Frame)
                 {
-                    // Safety: if delay is 0 or negative, use the configured default
-                    frameDelayMs = GifPlayer.DefaultMinFrameDelayMs;
+                    return;
                 }
 
-                int minFrameDelayMs = this.Player.MinFrameDelayMs;
-                long elapsedMs = this._frameTimer.ElapsedMilliseconds;
-
-                // Only advance frame if enough time has elapsed for the current frame
-                if (elapsedMs >= frameDelayMs)
+                this.RenderFrame(frame);
+                string? fps = this.FrameShown(frame, delayMs);
+                if (fps != null)
                 {
-                    // Advance to the next frame
-                    bool advanced = GifPlayer.AdvanceAnimation(
-                        this.AnimationContext,
-                        frameDelayMs,
-                        minFrameDelayMs,
-                        out var advanceResult);
-
-                    if (!advanced || (advanceResult.IsComplete != 0 && advanceResult.UpdatedRepeatCount <= 0))
-                    {
-                        this.Stop();
-                        return;
-                    }
-
-                    // Reset canvas state when looping back to frame 0
-                    if (advanceResult.NextFrame == 0 && this.Player.CurrentFrame > 0)
-                    {
-                        this.Player.ResetCanvas();
-                    }
-
-                    this.Player.CurrentFrame = advanceResult.NextFrame;
-                    this._repeatCount = advanceResult.UpdatedRepeatCount;
-                    this._frameTimer.Restart();
-
-                    // Render only when frame changes for better performance
-                    var renderStart = Stopwatch.GetTimestamp();
-                    this.RenderFrame(this.Player.CurrentFrame);
-                    var renderTimeMs = (Stopwatch.GetTimestamp() - renderStart) / (double)Stopwatch.Frequency * 1000.0;
-
-                    // FPS tracking
-                    this._frameCount++;
-                    this._lastRenderTimeMs = this._fpsStopwatch?.ElapsedMilliseconds ?? 0;
-
-                    if (this._fpsStopwatch != null && this._fpsStopwatch.ElapsedMilliseconds > 1000)
-                    {
-                        var fps = this._frameCount * 1000.0 / this._fpsStopwatch.ElapsedMilliseconds;
-                        var fpsText = $"FPS: {fps:F1} | Render: {renderTimeMs:F2}ms | Delay: {advanceResult.EffectiveDelayMs}ms";
-
-                        // Update FPS on the Image control
-                        AnimationBehavior.SetFpsText(this._image, fpsText);
-
-                        this._fpsStopwatch.Restart();
-                        this._frameCount = 0;
-                    }
+                    AnimationBehavior.SetFpsText(this._image, fps);
                 }
             }
             catch
             {
-                // Suppress render errors to avoid interrupting animation loop
+                // Suppress render errors to avoid interrupting the animation loop
             }
         }
 
@@ -562,7 +433,7 @@ namespace GifBolt.Avalonia
         private void OnImageAttachedToVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
         {
             // Check if we should resume playback
-            if (this._wasPlayingBeforeHidden && !this._isPlaying)
+            if (this._wasPlayingBeforeHidden && !this.IsPlaying)
             {
                 this._wasPlayingBeforeHidden = false;
                 this.Play();
@@ -570,7 +441,7 @@ namespace GifBolt.Avalonia
             }
 
             // Also check visibility in case it wasn't already triggered
-            if (this._image.IsVisible && this._wasPlayingBeforeHidden && !this._isPlaying)
+            if (this._image.IsVisible && this._wasPlayingBeforeHidden && !this.IsPlaying)
             {
                 this._wasPlayingBeforeHidden = false;
                 this.Play();
@@ -585,7 +456,7 @@ namespace GifBolt.Avalonia
         /// <param name="e">Event arguments.</param>
         private void OnImageDetachedFromVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
         {
-            if (this._isPlaying)
+            if (this.IsPlaying)
             {
                 this._wasPlayingBeforeHidden = true;
                 this.Pause();
@@ -607,7 +478,7 @@ namespace GifBolt.Avalonia
 
             bool isVisible = this._image.IsVisible;
 
-            if (!isVisible && this._isPlaying)
+            if (!isVisible && this.IsPlaying)
             {
                 // Image became hidden while playing - pause and remember state
                 this._wasPlayingBeforeHidden = true;

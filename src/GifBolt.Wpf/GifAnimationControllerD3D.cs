@@ -25,69 +25,13 @@ namespace GifBolt.Wpf
     /// </remarks>
     internal sealed class GifAnimationControllerD3D : GifAnimationControllerBase
     {
-        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-        private static extern IntPtr LoadLibrary(string dllToLoad);
-
-        static GifAnimationControllerD3D()
-        {
-            EnsureNativeLibraryLoaded();
-        }
-
-        /// <summary>
-        /// Ensures the native GifBolt library is loaded before P/Invoke calls.
-        /// </summary>
-        private static void EnsureNativeLibraryLoaded()
-        {
-            const string nativeLib = "GifBolt.Native";
-            string[] searchPaths = new[]
-            {
-                System.IO.Path.Combine(
-                    System.IO.Path.GetDirectoryName(typeof(GifAnimationControllerD3D).Assembly.Location) ?? string.Empty,
-                    nativeLib + ".dll"),
-                System.IO.Path.Combine(
-                    AppDomain.CurrentDomain.BaseDirectory,
-                    nativeLib + ".dll"),
-                System.IO.Path.Combine(
-                    Environment.CurrentDirectory,
-                    nativeLib + ".dll"),
-                nativeLib + ".dll"
-            };
-
-            foreach (string dllPath in searchPaths)
-            {
-                if (string.IsNullOrEmpty(dllPath))
-                {
-                    continue;
-                }
-
-                if (System.IO.File.Exists(dllPath) || dllPath == nativeLib + ".dll")
-                {
-                    IntPtr result = LoadLibrary(dllPath);
-                    if (result != IntPtr.Zero)
-                    {
-                        return;
-                    }
-                }
-            }
-        }
-
         private readonly Image _image;
         private readonly string? _sourcePath;
         private readonly byte[]? _sourceBytes;
         private D3DImage? _d3dImage;
-        private DispatcherTimer? _renderTimer;
         private System.Threading.Timer? _threadingTimer;
         private bool _isDisposed;
         private int _generationId;
-        private string? _pendingRepeatBehavior;
-        private System.Diagnostics.Stopwatch _frameStopwatch = new System.Diagnostics.Stopwatch();
-        private ScalingFilter _scalingFilter = ScalingFilter.None;
-        private bool _inNoGCRegion;
-
-        // FPS diagnostics
-        private System.Diagnostics.Stopwatch? _fpsStopwatch;
-        private int _frameCount;
-        private long _lastRenderTimeMs;
 
         /// <summary>
         /// Initializes a new instance of the <see cref="GifAnimationControllerD3D"/> class.
@@ -151,11 +95,6 @@ namespace GifBolt.Wpf
                         this.Player = new GifBolt.GifPlayer();
                     }
 
-                    if (this.Player != null)
-                    {
-                        int backendType = this.Player.GetBackend();
-                    }
-
                     bool loaded = this._sourceBytes != null
                         ? this.Player.Load(this._sourceBytes)
                         : this._sourcePath != null && this.Player.Load(this._sourcePath);
@@ -191,21 +130,8 @@ namespace GifBolt.Wpf
                             this._image.Source = this._d3dImage;
                             this._image.Stretch = Stretch.Fill;
 
-                            this._renderTimer = new DispatcherTimer(DispatcherPriority.Render);
-                            this._renderTimer.Tick += this.OnRenderTick;
-                            this._renderTimer.Interval = TimeSpan.FromMilliseconds(GifPlayer.MinRenderIntervalMs);
-
-                            // Create animation context with GIF metadata
-                            if (this.Player != null)
-                            {
-                                this.AnimationContext = GifPlayer.CreateAnimationContext(this.Player, null);
-                            }
-
-                            if (!string.IsNullOrWhiteSpace(this._pendingRepeatBehavior))
-                            {
-                                this.SetRepeatBehavior(this._pendingRepeatBehavior);
-                                this._pendingRepeatBehavior = null;
-                            }
+                            // Create the animation context and apply the pending repeat behavior BEFORE onLoaded starts playback
+                            this.CreateContext();
 
                             onLoaded?.Invoke();
                         }
@@ -233,57 +159,19 @@ namespace GifBolt.Wpf
         /// </summary>
         public override void Play()
         {
-            if (this._isDisposed)
+            if (this._isDisposed || this.Player == null || this.AnimationContext == System.IntPtr.Zero)
             {
                 return;
             }
 
-            if (this.Player == null)
-            {
-                return;
-            }
+            base.Play();
 
-
-
-            this.Player.Play();
-            GifPlayer.SetAnimationPlaying(this.AnimationContext, true, false);
-            this._frameStopwatch.Restart();
-
-            // Initialize FPS tracking
-            this._fpsStopwatch = System.Diagnostics.Stopwatch.StartNew();
-            this._frameCount = 0;
-
-            // Suppress GC during animation to prevent collection pauses that cause jitter
-            if (!this._inNoGCRegion)
-            {
-                // Aggressively collect before starting region
-                System.GC.Collect(System.GC.MaxGeneration, System.GCCollectionMode.Forced, blocking: true, compacting: true);
-                System.GC.WaitForPendingFinalizers();
-                System.GC.Collect();
-                try
-                {
-                    // 100MB budget for sustained animation playback
-                    this._inNoGCRegion = System.GC.TryStartNoGCRegion(100 * 1024 * 1024);
-                }
-                catch (System.InvalidOperationException)
-                {
-                    // Already in a NoGCRegion (shouldn't happen with flag check, but handle defensively)
-                    this._inNoGCRegion = true;
-                }
-            }
-
-            if (this._d3dImage != null && !this._isDisposed)
+            if (this._d3dImage != null)
             {
                 this.RenderFrame();
             }
 
-            // Use System.Threading.Timer as a reliable frame timer
-            if (this._threadingTimer != null)
-            {
-                this._threadingTimer.Dispose();
-                this._threadingTimer = null;
-            }
-
+            this._threadingTimer?.Dispose();
             this._threadingTimer = new System.Threading.Timer(
                 this.OnTimerTick,
                 null,
@@ -293,55 +181,40 @@ namespace GifBolt.Wpf
 
         private void OnTimerTick(object? state)
         {
-            if (this._isDisposed || this.Player == null || this.AnimationContext == System.IntPtr.Zero || this._d3dImage == null)
+            if (this._isDisposed || this._d3dImage == null)
             {
                 return;
             }
 
-            // Dispatch back to UI thread
-            if (!this._image.Dispatcher.CheckAccess())
-            {
-                this._image.Dispatcher.BeginInvoke(() => this.OnTimerTickUI());
-            }
-            else
-            {
-                this.OnTimerTickUI();
-            }
+            // Marshal back to the UI thread
+            this._image.Dispatcher.BeginInvoke(new Action(this.OnTimerTickUI));
         }
 
         private void OnTimerTickUI()
         {
-            if (this._isDisposed || this.Player == null || this.AnimationContext == System.IntPtr.Zero || this._d3dImage == null || this._threadingTimer == null)
+            if (this._isDisposed || this._d3dImage == null || this._threadingTimer == null)
             {
                 return;
             }
 
             try
             {
-                // Use minimum frame delay for timing (C++ handles actual frame delays and advancement)
-                int frameDelayMs = GifPlayer.DefaultMinFrameDelayMs;
-                long elapsedMs = this._frameStopwatch.ElapsedMilliseconds;
-
-                // Check if enough time has passed to show the next frame
-                if (elapsedMs >= frameDelayMs)
+                // The native context decides when the next frame is due; RenderFrame advances it.
+                if (this.AdvanceTick(out int frame, out int delayMs) != TickResult.Frame)
                 {
-                    // Measure render time
-                    var renderStart = System.Diagnostics.Stopwatch.GetTimestamp();
-                    
-                    // C++ handles frame advancement internally with looping
-                    this.RenderFrame();
-                    
-                    var renderTimeMs = (System.Diagnostics.Stopwatch.GetTimestamp() - renderStart) / (double)System.Diagnostics.Stopwatch.Frequency * 1000.0;
-                    
-                    // Update FPS counter
-                    this.UpdateFpsTracking(frameDelayMs, renderTimeMs);
-                    
-                    this._frameStopwatch.Restart();
+                    return;
+                }
+
+                this.RenderFrame();
+                string? fps = this.FrameShown(frame, delayMs);
+                if (fps != null)
+                {
+                    AnimationBehavior.SetFpsText(this._image, fps);
                 }
             }
             catch (Exception ex)
             {
-                // Swallow render errors
+                System.Diagnostics.Debug.WriteLine($"[GifBolt] render error {ex.GetType().Name}: {ex.Message}");
             }
         }
 
@@ -350,25 +223,13 @@ namespace GifBolt.Wpf
         /// </summary>
         public override void Pause()
         {
-            if (this._isDisposed || this.Player == null)
+            if (this._isDisposed)
             {
                 return;
             }
 
-            this.Player.Pause();
-            GifPlayer.SetAnimationPlaying(this.AnimationContext, false, false);
-            this._renderTimer?.Stop();
-            if (this._threadingTimer != null)
-            {
-                this._threadingTimer.Dispose();
-                this._threadingTimer = null;
-            }
-            System.Windows.Media.CompositionTarget.Rendering -= this.OnCompositionTargetRendering;
-            if (this._inNoGCRegion)
-            {
-                System.GC.EndNoGCRegion();
-                this._inNoGCRegion = false;
-            }
+            base.Pause();
+            this.StopTimer();
         }
 
         /// <summary>
@@ -376,65 +237,14 @@ namespace GifBolt.Wpf
         /// </summary>
         public override void Stop()
         {
-            if (this.Player == null)
-            {
-                return;
-            }
-
-            this.Player.Stop();
-            GifPlayer.SetAnimationPlaying(this.AnimationContext, false, true);
-            this._renderTimer?.Stop();
-            if (this._inNoGCRegion)
-            {
-                System.GC.EndNoGCRegion();
-                this._inNoGCRegion = false;
-            }
+            base.Stop();
+            this.StopTimer();
         }
 
-        /// <summary>
-        /// Sets the repeat behavior for the animation.
-        /// </summary>
-        /// <param name="repeatBehavior">The repeat behavior string ("Forever", "3x", "0x", etc.).</param>
-        public override void SetRepeatBehavior(string repeatBehavior)
+        private void StopTimer()
         {
-            if (this._isDisposed)
-            {
-                return;
-            }
-
-            if (this.Player == null)
-            {
-                this._pendingRepeatBehavior = repeatBehavior;
-                return;
-            }
-
-            int repeatCount = this.Player.ComputeRepeatCount(repeatBehavior);
-            GifPlayer.SetAnimationRepeatCount(this.AnimationContext, repeatCount);
-        }
-
-        /// <summary>
-        /// Sets the scaling filter used when resizing frames.
-        /// </summary>
-        /// <param name="filter">The scaling filter (Nearest, Bilinear, Bicubic, Lanczos).</param>
-        /// <remarks>
-        /// Note: D3D controller uses hardware acceleration and does not perform software scaling.
-        /// This method is provided for API compatibility but has no effect on rendering.
-        /// </remarks>
-        public override void SetScalingFilter(ScalingFilter filter)
-        {
-            this._scalingFilter = filter;
-        }
-
-        /// <summary>
-        /// Sets the minimum frame delay in milliseconds.
-        /// </summary>
-        /// <param name="minDelayMs">The minimum frame delay.</param>
-        public void SetMinFrameDelayMs(int minDelayMs)
-        {
-            if (this.Player != null && minDelayMs > 0)
-            {
-                this.Player.MinFrameDelayMs = minDelayMs;
-            }
+            this._threadingTimer?.Dispose();
+            this._threadingTimer = null;
         }
 
         private void RenderFrame()
@@ -470,7 +280,7 @@ namespace GifBolt.Wpf
                         // Set the native D3D surface as back buffer
                         // Alpha transparency is preserved in the surface format
                         this._d3dImage.SetBackBuffer(D3DResourceType.IDirect3DSurface9, texturePtr);
-                        
+
                         // Mark the entire image as dirty for repaint
                         if (this.Player != null)
                         {
@@ -489,111 +299,11 @@ namespace GifBolt.Wpf
             }
         }
 
-        private void OnRenderTick(object? sender, EventArgs e)
-        {
-            if (this._isDisposed || this.Player == null || this.AnimationContext == System.IntPtr.Zero || this._d3dImage == null || this._renderTimer == null)
-            {
-                return;
-            }
-
-            try
-            {
-                // Use minimum frame delay for timing (C++ handles actual frame delays and advancement)
-                int frameDelayMs = GifPlayer.DefaultMinFrameDelayMs;
-                long elapsedMs = this._frameStopwatch.ElapsedMilliseconds;
-
-                System.IO.File.AppendAllText(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "gifbolt_debug.log"), 
-                    $"[OnRenderTick] elapsedMs={elapsedMs}, frameDelayMs={frameDelayMs}, isFrontBufferAvailable={this._d3dImage?.IsFrontBufferAvailable}\n");
-
-                // Check if enough time has passed to show the next frame
-                if (elapsedMs >= frameDelayMs)
-                {
-                    // Measure render time
-                    var renderStart = System.Diagnostics.Stopwatch.GetTimestamp();
-                    
-                    // C++ handles frame advancement internally with looping
-                    this.RenderFrame();
-                    
-                    var renderTimeMs = (System.Diagnostics.Stopwatch.GetTimestamp() - renderStart) / (double)System.Diagnostics.Stopwatch.Frequency * 1000.0;
-                    
-                    // Update FPS counter
-                    this.UpdateFpsTracking(frameDelayMs, renderTimeMs);
-                    
-                    this._frameStopwatch.Restart();
-                }
-            }
-            catch (Exception ex)
-            {
-                // Swallow render errors
-            }
-        }
-
         private void OnIsFrontBufferAvailableChanged(object? sender, DependencyPropertyChangedEventArgs e)
         {
             if (this._d3dImage != null && this._d3dImage.IsFrontBufferAvailable && this.AnimationContext != System.IntPtr.Zero)
             {
                 this.RenderFrame();
-            }
-        }
-
-        private void OnCompositionTargetRendering(object? sender, EventArgs e)
-        {
-            if (this._isDisposed || this.Player == null || this.AnimationContext == System.IntPtr.Zero || this._d3dImage == null)
-            {
-                return;
-            }
-
-            try
-            {
-                // Use minimum frame delay for timing (C++ handles actual frame delays and advancement)
-                int frameDelayMs = GifPlayer.DefaultMinFrameDelayMs;
-                long elapsedMs = this._frameStopwatch.ElapsedMilliseconds;
-
-                System.IO.File.AppendAllText(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "gifbolt_debug.log"), 
-                    $"[CompositionTargetRendering] Called - elapsedMs={elapsedMs}, frameDelayMs={frameDelayMs}\n");
-
-                // Check if enough time has passed to show the next frame
-                if (elapsedMs >= frameDelayMs)
-                {
-                    // Measure render time
-                    var renderStart = System.Diagnostics.Stopwatch.GetTimestamp();
-                    
-                    // C++ handles frame advancement internally with looping
-                    this.RenderFrame();
-                    
-                    var renderTimeMs = (System.Diagnostics.Stopwatch.GetTimestamp() - renderStart) / (double)System.Diagnostics.Stopwatch.Frequency * 1000.0;
-                    
-                    // Update FPS counter
-                    this.UpdateFpsTracking(frameDelayMs, renderTimeMs);
-                    
-                    this._frameStopwatch.Restart();
-                }
-            }
-            catch (Exception ex)
-            {
-                System.IO.File.AppendAllText(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "gifbolt_debug.log"), 
-                    $"[CompositionTargetRendering] Exception: {ex.Message}\n");
-            }
-        }
-
-        private void UpdateFpsTracking(int frameDelayMs, double renderTimeMs)
-        {
-            this._frameCount++;
-            this._lastRenderTimeMs = this._fpsStopwatch?.ElapsedMilliseconds ?? 0;
-
-            if (this._fpsStopwatch != null && this._fpsStopwatch.ElapsedMilliseconds > 1000)
-            {
-                var fps = this._frameCount * 1000.0 / this._fpsStopwatch.ElapsedMilliseconds;
-                var fpsText = $"FPS: {fps:F1} | Render: {renderTimeMs:F2}ms | Delay: {frameDelayMs}ms";
-
-                // Update FPS on the Image control
-                this._image.Dispatcher.BeginInvoke(() =>
-                {
-                    AnimationBehavior.SetFpsText(this._image, fpsText);
-                });
-
-                this._fpsStopwatch.Restart();
-                this._frameCount = 0;
             }
         }
 
@@ -605,27 +315,7 @@ namespace GifBolt.Wpf
             this._isDisposed = true;
             this._generationId = int.MinValue;
 
-            // Exit NoGCRegion if active
-            if (this._inNoGCRegion)
-            {
-                System.GC.EndNoGCRegion();
-                this._inNoGCRegion = false;
-            }
-
-            // Unsubscribe from rendering events
-            System.Windows.Media.CompositionTarget.Rendering -= this.OnCompositionTargetRendering;
-
-            if (this._renderTimer != null)
-            {
-                this._renderTimer.Stop();
-                this._renderTimer = null;
-            }
-
-            if (this._threadingTimer != null)
-            {
-                this._threadingTimer.Dispose();
-                this._threadingTimer = null;
-            }
+            this.StopTimer();
 
             if (this._d3dImage != null)
             {
@@ -643,13 +333,6 @@ namespace GifBolt.Wpf
                 {
                     // Swallow disposal errors
                 }
-            }
-
-            // Destroy animation context
-            if (this.AnimationContext != System.IntPtr.Zero)
-            {
-                GifPlayer.DestroyAnimationContext(this.AnimationContext);
-                this.AnimationContext = System.IntPtr.Zero;
             }
 
             base.Dispose();

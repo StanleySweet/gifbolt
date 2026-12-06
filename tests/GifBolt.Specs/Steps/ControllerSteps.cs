@@ -8,10 +8,27 @@ namespace GifBolt.Specs
     /// <summary>Exposes the protected API of the controller base for tests.</summary>
     internal sealed class TestController : GifAnimationControllerBase
     {
-        public void Attach(GifPlayer player, string? repeat = null)
+        public void Attach(GifPlayer player)
         {
             this.Player = player;
-            this.AnimationContext = GifPlayer.CreateAnimationContext(player, repeat);
+            this.CreateContext();
+        }
+
+        public void AttachLater(GifPlayer player) => this.Player = player;
+
+        public bool Create() => this.CreateContext();
+
+        public ScalingFilter Filter => this.CurrentScalingFilter;
+
+        public (string Result, int Frame) Tick()
+        {
+            var r = this.AdvanceTick(out int frame, out _);
+            if (r == TickResult.Frame)
+            {
+                this.FrameShown(frame, 0);
+            }
+
+            return (r.ToString(), frame);
         }
 
         public AnimationState State => GifPlayer.GetAnimationState(this.AnimationContext);
@@ -34,6 +51,31 @@ namespace GifBolt.Specs
             Assert.True(player.Load(Sample.Path));
             this._controller.Attach(player);
         }
+
+        [Given("a controller with the sample GIF loaded but no context yet")]
+        public void LoadedNoContext()
+        {
+            var player = new GifPlayer();
+            Assert.True(player.Load(Sample.Path));
+            this._controller.AttachLater(player);
+        }
+
+        [When("I create the controller context")]
+        public void CreateContext() => Assert.True(this._controller.Create());
+
+        [When("I wait longer than the frame delay")]
+        public void WaitFrame()
+        {
+            using var p = new GifPlayer();
+            Assert.True(p.Load(Sample.Path));
+            System.Threading.Thread.Sleep(p.GetFrameDelayMs(0) + 40);
+        }
+
+        [Then("a tick yields \"(\\w+)\"")]
+        public void TickIs(string expected) => Assert.Equal(expected, this._controller.Tick().Result);
+
+        [Then("the scaling filter is (\\w+)")]
+        public void FilterIs(string name) => Assert.Equal(Enum.Parse<ScalingFilter>(name), this._controller.Filter);
 
         [Given("a controller without a player")]
         public void NoPlayer() => this._controller = new TestController();

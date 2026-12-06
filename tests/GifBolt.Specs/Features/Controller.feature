@@ -20,10 +20,28 @@ Feature: Animation controller base
     When I set the controller repeat behavior to " "
     Then the controller repeat count follows the GIF metadata
 
-  Scenario: The scaling filter hook is a no-op in the base class
+  Scenario: The base class records the scaling filter
     Given a controller with the sample GIF loaded
     When I set the controller scaling filter to Lanczos
-    Then the controller is not playing
+    Then the scaling filter is Lanczos
+
+  Scenario: A repeat behavior set before the context exists is applied on creation
+    Given a controller with the sample GIF loaded but no context yet
+    When I set the controller repeat behavior to "3x"
+    And I create the controller context
+    Then the controller repeat count is 3
+
+  Scenario: Without a request the context loops forever
+    Given a controller with the sample GIF loaded but no context yet
+    When I create the controller context
+    Then the controller repeat count is -1
+
+  Scenario: A tick before the frame delay waits, after it advances
+    Given a controller with the sample GIF loaded
+    When I play the controller
+    Then a tick yields "Wait"
+    When I wait longer than the frame delay
+    Then a tick yields "Frame"
 
   Scenario: Without a player nothing happens
     Given a controller without a player

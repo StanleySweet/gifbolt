@@ -6,6 +6,7 @@
 // SPDX-FileCopyrightText: 2026 GifBolt Contributors
 
 using System;
+using System.Diagnostics;
 
 namespace GifBolt
 {
@@ -31,6 +32,146 @@ namespace GifBolt
         protected System.IntPtr AnimationContext { get; set; } = System.IntPtr.Zero;
 
         /// <summary>
+        /// Gets or sets the scaling filter used when frames are resized.
+        /// </summary>
+        protected ScalingFilter CurrentScalingFilter { get; set; } = ScalingFilter.None;
+
+        /// <summary>
+        /// Gets a value indicating whether the native animation context is playing.
+        /// </summary>
+        public bool IsPlaying =>
+            this.AnimationContext != System.IntPtr.Zero && GifPlayer.GetAnimationState(this.AnimationContext).IsPlaying != 0;
+
+        private readonly Stopwatch _frameClock = new Stopwatch();
+        private readonly Stopwatch _fpsClock = new Stopwatch();
+        private int _fpsFrames;
+        private string? _pendingRepeatBehavior = "Forever";
+
+        /// <summary>
+        /// Result of <see cref="AdvanceTick"/>.
+        /// </summary>
+        protected enum TickResult
+        {
+            /// <summary>The current frame is still on screen; nothing to render.</summary>
+            Wait,
+
+            /// <summary>A new frame is due; render it, then call <see cref="FrameShown"/>.</summary>
+            Frame,
+
+            /// <summary>The animation ended or failed and playback has been stopped.</summary>
+            Finished,
+        }
+
+        /// <summary>
+        /// Creates the native animation context for the loaded <see cref="Player"/> and applies the
+        /// pending repeat behavior (default "Forever").
+        /// </summary>
+        /// <returns>true when a context exists.</returns>
+        protected bool CreateContext()
+        {
+            if (this.AnimationContext != System.IntPtr.Zero)
+            {
+                GifPlayer.DestroyAnimationContext(this.AnimationContext);
+                this.AnimationContext = System.IntPtr.Zero;
+            }
+
+            this.AnimationContext = GifPlayer.CreateAnimationContext(this.Player, null);
+            if (this.AnimationContext == System.IntPtr.Zero)
+            {
+                return false;
+            }
+
+            string? pending = this._pendingRepeatBehavior;
+            this._pendingRepeatBehavior = null;
+            if (!string.IsNullOrWhiteSpace(pending))
+            {
+                this.SetRepeatBehavior(pending!);
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Sets the minimum frame delay in milliseconds.
+        /// </summary>
+        /// <param name="minDelayMs">The minimum frame delay; ignored when not positive.</param>
+        public void SetMinFrameDelayMs(int minDelayMs)
+        {
+            if (this.Player != null && minDelayMs > 0)
+            {
+                this.Player.MinFrameDelayMs = minDelayMs;
+            }
+        }
+
+        /// <summary>
+        /// Decides whether a new frame is due and, if so, advances the native animation context.
+        /// Handles frame delay, repeat count, completion and canvas reset on loop.
+        /// </summary>
+        /// <param name="frame">The frame to render when <see cref="TickResult.Frame"/> is returned.</param>
+        /// <param name="effectiveDelayMs">The delay applied to that frame.</param>
+        /// <returns>What the caller must do next.</returns>
+        protected TickResult AdvanceTick(out int frame, out int effectiveDelayMs)
+        {
+            frame = 0;
+            effectiveDelayMs = 0;
+            GifPlayer? player = this.Player;
+            if (player == null || this.AnimationContext == System.IntPtr.Zero)
+            {
+                return TickResult.Wait;
+            }
+
+            int rawDelayMs = player.GetFrameDelayMs(player.CurrentFrame);
+            if (rawDelayMs <= 0)
+            {
+                rawDelayMs = GifPlayer.DefaultMinFrameDelayMs;
+            }
+
+            if (this._frameClock.ElapsedMilliseconds < rawDelayMs)
+            {
+                return TickResult.Wait;
+            }
+
+            if (!GifPlayer.AdvanceAnimation(this.AnimationContext, rawDelayMs, player.MinFrameDelayMs, out var result)
+                || (result.IsComplete != 0 && result.UpdatedRepeatCount <= 0))
+            {
+                this.Stop();
+                return TickResult.Finished;
+            }
+
+            if (result.NextFrame == 0 && player.CurrentFrame > 0)
+            {
+                player.ResetCanvas();
+            }
+
+            player.CurrentFrame = result.NextFrame;
+            frame = result.NextFrame;
+            effectiveDelayMs = result.EffectiveDelayMs;
+            return TickResult.Frame;
+        }
+
+        /// <summary>
+        /// Restarts the frame clock after a frame was shown and counts it for FPS reporting.
+        /// </summary>
+        /// <param name="frame">The frame that was shown.</param>
+        /// <param name="delayMs">The delay applied to it.</param>
+        /// <returns>A diagnostics line about once per second, otherwise null.</returns>
+        protected string? FrameShown(int frame, int delayMs)
+        {
+            this._frameClock.Restart();
+            this._fpsFrames++;
+            long elapsed = this._fpsClock.ElapsedMilliseconds;
+            if (elapsed <= 1000)
+            {
+                return null;
+            }
+
+            double fps = this._fpsFrames * 1000.0 / elapsed;
+            this._fpsClock.Restart();
+            this._fpsFrames = 0;
+            return $"FPS: {fps:F1} | Frame: {frame} | Delay: {delayMs}ms";
+        }
+
+        /// <summary>
         /// Initializes a new instance of the <see cref="GifAnimationControllerBase"/> class.
         /// </summary>
         /// <remarks>
@@ -53,6 +194,9 @@ namespace GifBolt
 
             this.Player.Play();
             GifPlayer.SetAnimationPlaying(this.AnimationContext, true, false);
+            this._frameClock.Restart();
+            this._fpsClock.Restart();
+            this._fpsFrames = 0;
         }
 
         /// <summary>
@@ -89,14 +233,19 @@ namespace GifBolt
         /// <param name="repeatBehavior">The repeat behavior string ("Forever", "3x", "0x", etc.).</param>
         public virtual void SetRepeatBehavior(string repeatBehavior)
         {
-            if (string.IsNullOrWhiteSpace(repeatBehavior) || this.Player == null 
-                || this.AnimationContext == System.IntPtr.Zero)
+            if (string.IsNullOrWhiteSpace(repeatBehavior))
             {
                 return;
             }
 
-            int repeatCount = this.Player.ComputeRepeatCount(repeatBehavior);
-            GifPlayer.SetAnimationRepeatCount(this.AnimationContext, repeatCount);
+            // Not loaded yet: remember it, CreateContext applies it.
+            if (this.Player == null || this.AnimationContext == System.IntPtr.Zero)
+            {
+                this._pendingRepeatBehavior = repeatBehavior;
+                return;
+            }
+
+            GifPlayer.SetAnimationRepeatCount(this.AnimationContext, this.Player.ComputeRepeatCount(repeatBehavior));
         }
 
         /// <summary>
@@ -105,11 +254,11 @@ namespace GifBolt
         /// <param name="filter">The scaling filter to apply.</param>
         /// <remarks>
         /// This method should be overridden by derived classes that support scaling operations.
-        /// The base implementation does nothing.
+        /// The base implementation only records the filter.
         /// </remarks>
         public virtual void SetScalingFilter(ScalingFilter filter)
         {
-            // Base implementation does nothing - override in derived classes if scaling is supported
+            this.CurrentScalingFilter = filter;
         }
 
         /// <summary>
