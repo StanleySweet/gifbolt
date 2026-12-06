@@ -184,7 +184,7 @@ namespace GifBolt.Wpf.Specs
             bool ok = Ui.WaitFor(() => Array.IndexOf(this._events.ToArray(), name) >= 0);
             if (!ok)
             {
-                throw new Xunit.Sdk.XunitException($"waiting for {name}; events=[{string.Join(",", this._events)}] error={this._lastError}"); events=[{string.Join(",", this._events)}] error={this._lastError}\n diag: base={AppContext.BaseDirectory} exists={File.Exists(dll)} x64={Environment.Is64BitProcess} directLoad={h} lastErr={err} files={string.Join(",", Directory.GetFiles(AppContext.BaseDirectory, "*.dll").Select(Path.GetFileName))}");
+                throw new Xunit.Sdk.XunitException($"waiting for {name}; events=[{string.Join(",", this._events)}] error={this._lastError}");
             }
 
             return ok;
