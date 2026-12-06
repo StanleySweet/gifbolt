@@ -17,7 +17,7 @@ namespace WpfBench
         [STAThread]
         private static int Main(string[] args)
         {
-            string gif = args.Length > 0 ? args[0] : Path.Combine(AppContext.BaseDirectory, "sample.gif");
+            string gif = Path.GetFullPath(args.Length > 0 ? args[0] : Path.Combine(AppContext.BaseDirectory, "sample.gif"));
             int count = args.Length > 1 ? int.Parse(args[1]) : 8;
             int seconds = args.Length > 2 ? int.Parse(args[2]) : 10;
             string label = args.Length > 3 ? args[3] : "lib";
