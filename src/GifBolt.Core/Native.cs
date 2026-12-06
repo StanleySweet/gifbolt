@@ -146,7 +146,9 @@ namespace GifBolt.Internal
     /// </summary>
     internal static class Native
     {
-        private const string LibraryName = "GifBolt.Native";
+        // Exact Windows file name: the loader treats "GifBolt.Native" as already having an extension and may not match the preloaded module.
+        // On net6+ the DllImportResolver maps this name to the right file on every OS.
+        private const string LibraryName = "GifBolt.Native.dll";
 
         private static IntPtr _hModule = IntPtr.Zero;
 
