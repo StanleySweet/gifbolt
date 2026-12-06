@@ -17,13 +17,13 @@ benchmarks\WpfBench\GifBolt\bin\Release\net472\WpfBench.GifBolt.exe <gif> <image
 
 | library | images | frames/s | CPU | alloc MB/s | peak WS MB | private MB |
 |---|---|---|---|---|---|---|
-| GifBolt | 1 | 7.7 | 2.0 % | 1.7 | 66.7 | 48 |
-| XamlAnimatedGif | 1 | 7.9 | 6.5 % | 6.6 | 64.3 | 46 |
-| GifBolt | 8 | 61.5 | 7.3 % | 13.6 | 120.0 | 106 |
-| XamlAnimatedGif | 8 | 62.3 | 39.8 % | 51.8 | 76.1 | 55 |
-| GifBolt | 32 | 244.2 | 34.8 % | 54.0 | 301.1 | 285 |
-| XamlAnimatedGif | 32 | 247.9 | 143.5 % | 205.8 | 115.0 | 95 |
+| GifBolt | 1 | 7.9 | 2.2 % | 1.8 | 66.8 | 49 |
+| XamlAnimatedGif | 1 | 7.9 | 3.0 % | 6.6 | 64.2 | 45 |
+| GifBolt | 8 | 62.4 | 7.6 % | 13.7 | 119.1 | 99 |
+| XamlAnimatedGif | 8 | 62.3 | 23.4 % | 52.3 | 74.1 | 55 |
+| GifBolt | 32 | 249.0 | 20.4 % | 54.3 | 316.4 | 257 |
+| XamlAnimatedGif | 32 | 251.9 | 96.2 % | 210.3 | 118.7 | 96 |
 
-Same frame rate; GifBolt uses about 3 to 4 times less CPU and allocates about
+Same frame rate; GifBolt uses about 3 to 5 times less CPU and allocates about
 4 times less, and uses 2 to 3 times more memory (native frame cache).
 A shared CI runner is noisy: treat the ratios as indicative.
