@@ -98,6 +98,11 @@ namespace GifBolt.Specs
 
         public void Visible(bool visible) => this.SetVisible(visible);
 
+        public byte[]? PixelsAt(int frame, int displayWidth, int displayHeight, out int width, out int height)
+            => this.GetFramePixels(frame, displayWidth, displayHeight, out width, out height);
+
+        public void SizeChanged() => this.InvalidateDecodeAhead();
+
         public AnimationState NativeState => GifPlayer.GetAnimationState(this.AnimationContext);
 
         public int Repeats => this.GetRepeatCount();

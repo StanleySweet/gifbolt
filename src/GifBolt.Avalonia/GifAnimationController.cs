@@ -8,11 +8,14 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace GifBolt.Avalonia
 {
@@ -32,6 +35,12 @@ namespace GifBolt.Avalonia
         private Window? _window;
         private bool _attached = true; // an image that was never attached plays, as before
         private bool _inViewport = true;
+        private bool _downscale = true;
+        private int _resizePending;
+        private volatile DisplayBox _display = DisplayBox.Unknown;
+
+        // A resize settles for this long before the bitmap is rebuilt for it.
+        private const int ResizeDebounceMs = 150;
 
         /// <summary>
         /// Gets the width of the GIF in pixels.
@@ -94,6 +103,7 @@ namespace GifBolt.Avalonia
             this._image.EffectiveViewportChanged += this.OnEffectiveViewportChanged;
             this.TrackWindow();
 
+            this.CaptureDisplay();
             this.BeginLoad(path, bytes, onLoaded, onError);
         }
 
@@ -104,14 +114,14 @@ namespace GifBolt.Avalonia
         protected override void PrepareInBackground()
         {
             // Decode frame 0 off the UI thread.
-            byte[]? pixels = this.GetFramePixels(
-                0, (int)this._image.Bounds.Width, (int)this._image.Bounds.Height, out int width, out int height);
+            var (displayWidth, displayHeight) = this.DesiredBitmapSize();
+            byte[]? pixels = this.GetFramePixels(0, displayWidth, displayHeight, out int width, out int height);
             if (pixels == null)
             {
                 throw new InvalidOperationException("Failed to decode initial frame.");
             }
 
-            this._pendingBitmap = NewBitmap(width, height);
+            this._pendingBitmap = this.NewBitmap(width, height);
             Blit(this._pendingBitmap, pixels);
         }
 
@@ -127,13 +137,110 @@ namespace GifBolt.Avalonia
                 Interval = TimeSpan.FromMilliseconds(GifPlayer.MinRenderIntervalMs),
             };
             this._animationTimer.Tick += this.OnRenderTick;
+
+            // The layout may have changed while loading.
+            this.ApplyBitmapSize(false);
         }
 
         /// <inheritdoc/>
         protected override void PostToUi(Action action) => Dispatcher.UIThread.Post(action);
 
-        private static WriteableBitmap NewBitmap(int width, int height)
-            => new WriteableBitmap(new PixelSize(width, height), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
+        // The bitmap keeps the layout size of the full GIF (its dpi shrinks with it), so shrinking never
+        // changes how big an image without a fixed size is laid out.
+        private WriteableBitmap NewBitmap(int width, int height)
+        {
+            int nativeWidth = this.Player?.Width ?? width;
+            int nativeHeight = this.Player?.Height ?? height;
+            return new WriteableBitmap(
+                new PixelSize(width, height), new Vector(96.0 * width / nativeWidth, 96.0 * height / nativeHeight), PixelFormat.Bgra8888, AlphaFormat.Premul);
+        }
+
+        /// <summary>Reads the image's layout. UI thread only; the worker decodes with the last reading.</summary>
+        private void CaptureDisplay()
+        {
+            var image = this._image;
+            double scale = TopLevel.GetTopLevel(image)?.RenderScaling ?? 1.0;
+            DisplayStretch stretch = image.Stretch switch
+            {
+                Stretch.Fill => DisplayStretch.Fill,
+                Stretch.Uniform => DisplayStretch.Uniform,
+                Stretch.UniformToFill => DisplayStretch.UniformToFill,
+                _ => DisplayStretch.None,
+            };
+            if (image.StretchDirection == StretchDirection.UpOnly)
+            {
+                stretch = DisplayStretch.None;
+            }
+
+            double width = image.Bounds.Width;
+            double height = image.Bounds.Height;
+            this._display = new DisplayBox(stretch, width, height, width * scale, height * scale);
+        }
+
+        private (int Width, int Height) DesiredBitmapSize()
+            => this._display.DecodeSize(this.Player?.Width ?? 0, this.Player?.Height ?? 0, this.CurrentScalingFilter, this._downscale);
+
+        /// <summary>
+        /// Turns shrinking to the displayed size on or off (on by default). Off keeps the bitmap at the GIF's size
+        /// unless a scaling filter is set.
+        /// </summary>
+        /// <param name="enabled">Whether frames are decoded at the displayed size when that is smaller than the GIF.</param>
+        public void SetDownscaleToDisplay(bool enabled)
+        {
+            if (this._downscale != enabled)
+            {
+                this._downscale = enabled;
+                this.ApplyBitmapSize(true);
+            }
+        }
+
+        /// <summary>
+        /// Rebuilds the bitmap when the size it should have differs from the current one: always when
+        /// <paramref name="force"/>, otherwise only for a change of more than a quarter.
+        /// </summary>
+        /// <param name="force">Whether any difference counts.</param>
+        internal void ApplyBitmapSize(bool force)
+        {
+            if (this.IsDisposed || this.Player == null || this._writeableBitmap == null)
+            {
+                return;
+            }
+
+            this.CaptureDisplay();
+            var (width, height) = this.DesiredBitmapSize();
+            PixelSize current = this._writeableBitmap.PixelSize;
+            if (width < 1 || height < 1 || (width == current.Width && height == current.Height)
+                || (!force && !DisplayFit.IsMeaningfulChange(current.Width, current.Height, width, height)))
+            {
+                return;
+            }
+
+            // Frames decoded for the old size are never shown.
+            this.InvalidateDecodeAhead();
+            this._writeableBitmap = this.NewBitmap(width, height);
+            this._image.Source = this._writeableBitmap;
+            this.RenderFrame(this.Player.CurrentFrame);
+        }
+
+        /// <summary>Gets the pixel size of the bitmap being shown (for specs).</summary>
+        internal PixelSize BitmapPixelSize => this._writeableBitmap?.PixelSize ?? default;
+
+        // Many size events during a resize start one wait; the bitmap is then fitted to the size reached.
+        private void OnImageBoundsChanged()
+        {
+            if (this.IsDisposed || Interlocked.Exchange(ref this._resizePending, 1) == 1)
+            {
+                return;
+            }
+
+            Task.Delay(ResizeDebounceMs).ContinueWith(
+                _ => this.PostToUi(() =>
+                {
+                    this._resizePending = 0;
+                    this.ApplyBitmapSize(false);
+                }),
+                TaskScheduler.Default);
+        }
 
         private static void Blit(WriteableBitmap bitmap, byte[] pixels)
         {
@@ -168,15 +275,13 @@ namespace GifBolt.Avalonia
             {
                 try
                 {
-                    int displayWidth = (int)this._image.Bounds.Width;
-                    int displayHeight = (int)this._image.Bounds.Height;
-                    bool native = filter == ScalingFilter.None || displayWidth < 10 || displayHeight < 10;
-                    int targetWidth = native ? this.Player.Width : displayWidth;
-                    int targetHeight = native ? this.Player.Height : displayHeight;
+                    this.CaptureDisplay();
+                    var (targetWidth, targetHeight) = this.DesiredBitmapSize();
 
                     if (this._writeableBitmap.PixelSize.Width != targetWidth || this._writeableBitmap.PixelSize.Height != targetHeight)
                     {
-                        this._writeableBitmap = NewBitmap(targetWidth, targetHeight);
+                        this.InvalidateDecodeAhead();
+                        this._writeableBitmap = this.NewBitmap(targetWidth, targetHeight);
                         this._image.Source = this._writeableBitmap;
                     }
 
@@ -299,6 +404,10 @@ namespace GifBolt.Avalonia
             if (e.Property == Visual.IsVisibleProperty)
             {
                 this.UpdateVisibility();
+            }
+            else if (e.Property == Visual.BoundsProperty)
+            {
+                this.OnImageBoundsChanged();
             }
         }
 

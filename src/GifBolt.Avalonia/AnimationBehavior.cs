@@ -99,8 +99,19 @@ namespace GifBolt.Avalonia
                 "SourceStream",
                 defaultValue: null);
 
+        /// <summary>
+        /// Identifies the DownscaleToDisplay attached property: when true (the default) and no scaling filter is set,
+        /// frames are decoded at the size the image is shown at if that is smaller than the GIF (a 500 px GIF in a
+        /// 100 px thumbnail then costs a 100 px bitmap). Needs a <c>Stretch</c> other than <c>None</c>; the GIF is never enlarged.
+        /// </summary>
+        public static readonly AttachedProperty<bool> DownscaleToDisplayProperty =
+            AvaloniaProperty.RegisterAttached<AnimationBehavior, Image, bool>(
+                "DownscaleToDisplay",
+                defaultValue: true);
+
         static AnimationBehavior()
         {
+            DownscaleToDisplayProperty.Changed.AddClassHandler<Image>(OnDownscaleToDisplayChanged);
             SourceUriProperty.Changed.AddClassHandler<Image>(OnSourceUriChanged);
             SourceStreamProperty.Changed.AddClassHandler<Image>(OnSourceStreamChanged);
             RepeatBehaviorProperty.Changed.AddClassHandler<Image>(OnRepeatBehaviorChanged);
@@ -147,6 +158,16 @@ namespace GifBolt.Avalonia
         /// <param name="image">The Image control.</param>
         /// <param name="value">The value to set.</param>
         public static void SetFpsText(Image image, string? value) => Set(image, FpsTextProperty, value);
+
+        /// <summary>Gets the DownscaleToDisplay attached property.</summary>
+        /// <param name="image">The Image control.</param>
+        /// <returns>true to decode at the displayed size when it is smaller than the GIF.</returns>
+        public static bool GetDownscaleToDisplay(Image image) => Get(image, DownscaleToDisplayProperty);
+
+        /// <summary>Sets the DownscaleToDisplay attached property.</summary>
+        /// <param name="image">The Image control.</param>
+        /// <param name="value">true to decode at the displayed size when it is smaller than the GIF.</param>
+        public static void SetDownscaleToDisplay(Image image, bool value) => Set(image, DownscaleToDisplayProperty, value);
 
         /// <summary>Gets the ScalingFilter attached property.</summary>
         /// <param name="image">The Image control.</param>
@@ -236,6 +257,14 @@ namespace GifBolt.Avalonia
             }
         }
 
+        private static void OnDownscaleToDisplayChanged(Image image, AvaloniaPropertyChangedEventArgs e)
+        {
+            if (GetAnimationController(image) is { } controller && e.NewValue is bool enabled)
+            {
+                controller.SetDownscaleToDisplay(enabled);
+            }
+        }
+
         /// <summary>
         /// Handles changes to the ScalingFilter property.
         /// </summary>
@@ -299,6 +328,7 @@ namespace GifBolt.Avalonia
             var repeatBehavior = GetRepeatBehavior(image) ?? "Forever";
             var scalingFilter = GetScalingFilter(image);
             var autoStart = GetAutoStart(image);
+            var downscale = GetDownscaleToDisplay(image);
 
             var controller = create(
                 () =>
@@ -307,6 +337,7 @@ namespace GifBolt.Avalonia
                     var current = GetAnimationController(image);
                     if (current != null)
                     {
+                        current.SetDownscaleToDisplay(downscale);
                         GifBehavior.ApplyLoaded(current, repeatBehavior, scalingFilter, autoStart);
                     }
                 },

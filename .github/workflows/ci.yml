@@ -110,6 +110,17 @@ jobs:
             }
             if ($lines[0] -like '*skipped*') { $rows += $lines[0] } else { $rows += Aggregate $lines }
           }
+          # large.gif shown 100x100: GifBolt shrinks to the displayed size (default), "native" turns that off, Xag as is.
+          foreach ($v in "GifBolt", "Xag", "GifBolt-native") {
+            $exe = if ($v -eq "Xag") { "Xag" } else { "GifBolt" }
+            $mode = if ($v -eq "GifBolt-native") { "native" } else { "wb" }
+            $dir = "benchmarks/WpfBench/$exe/bin/Release/net472"
+            $lines = @()
+            for ($n = 0; $n -lt $repeats; $n++) {
+              $lines += (& "$dir/WpfBench.$exe.exe" "$dir/large.gif" 8 $seconds "$v large 100px" $mode 100 | Select-Object -Last 1)
+            }
+            $rows += Aggregate $lines
+          }
           $rows | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
 
   avalonia:

@@ -168,6 +168,24 @@ namespace XamlAnimatedGif
         public static readonly DependencyProperty ScalingFilterProperty =
             DependencyProperty.RegisterAttached("ScalingFilter", typeof(ScalingFilter), typeof(AnimationBehavior), new PropertyMetadata(ScalingFilter.None, ScalingFilterChanged));
 
+        /// <summary>Gets whether frames are decoded at the size the image is shown at when that is smaller than the GIF.</summary>
+        /// <param name="image">The image.</param>
+        /// <returns>true (the default) to shrink; false to always keep the GIF's own size.</returns>
+        public static bool GetDownscaleToDisplay(Image image) => (bool)image.GetValue(DownscaleToDisplayProperty);
+
+        /// <summary>
+        /// Sets whether frames are decoded at the size the image is shown at when that is smaller than the GIF
+        /// (a 500 px GIF in a 100 px thumbnail then costs a 100 px bitmap). Only used while no scaling filter is set,
+        /// and only when <c>Stretch</c> is not <c>None</c>. The GIF is never enlarged.
+        /// </summary>
+        /// <param name="image">The image.</param>
+        /// <param name="value">true to shrink, false to keep the GIF's own size.</param>
+        public static void SetDownscaleToDisplay(Image image, bool value) => image.SetValue(DownscaleToDisplayProperty, value);
+
+        /// <summary>Identifies the DownscaleToDisplay attached property.</summary>
+        public static readonly DependencyProperty DownscaleToDisplayProperty =
+            DependencyProperty.RegisterAttached("DownscaleToDisplay", typeof(bool), typeof(AnimationBehavior), new PropertyMetadata(true, DownscaleToDisplayChanged));
+
         /// <summary>Gets the FPS diagnostics line, updated about once per second while playing.</summary>
         /// <param name="image">The image.</param>
         /// <returns>The text.</returns>
@@ -271,6 +289,14 @@ namespace XamlAnimatedGif
             if (o is Image image && image.GetValue(ControllerProperty) is WpfControllerBase controller)
             {
                 ApplyRepeat(controller, (RepeatBehavior)e.NewValue);
+            }
+        }
+
+        private static void DownscaleToDisplayChanged(DependencyObject o, DependencyPropertyChangedEventArgs e)
+        {
+            if (o is Image image && image.GetValue(ControllerProperty) is WpfControllerBase controller)
+            {
+                controller.SetDownscaleToDisplay((bool)e.NewValue);
             }
         }
 
@@ -391,6 +417,7 @@ namespace XamlAnimatedGif
 
                 ApplyRepeat(controller!, GetRepeatBehavior(image));
                 controller!.SetScalingFilter(GetScalingFilter(image));
+                controller.SetDownscaleToDisplay(GetDownscaleToDisplay(image));
                 if (GetCacheFramesInMemory(image))
                 {
                     controller.CacheAllFrames();

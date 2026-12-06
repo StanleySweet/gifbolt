@@ -203,6 +203,24 @@ class GifDecoder
     bool ReadFrameBGRA32Premultiplied(uint32_t index, int32_t basis, FrameRegion& region,
                                       const std::function<uint8_t*(size_t)>& allocate);
 
+    /// \brief Like ReadFrameBGRA32Premultiplied, but the pixels are the frame scaled down to a
+    /// smaller canvas of targetWidth x targetHeight with an exact area average (every target pixel
+    /// is the mean of the source pixels it covers, computed on premultiplied alpha).
+    /// \param index The zero-based index of the frame.
+    /// \param basis As in ReadFrameBGRA32Premultiplied; compared in source frames.
+    /// \param targetWidth The scaled canvas width; clamped to 1 .. canvas width.
+    /// \param targetHeight The scaled canvas height; clamped to 1 .. canvas height.
+    /// \param region Receives the rectangle written, in scaled canvas pixels. A changed source
+    /// rectangle is mapped outwards (floor for the left/top, ceil for the right/bottom), so every
+    /// scaled pixel that differs from the basis frame is inside it.
+    /// \param allocate Called once with the byte count (width * height * 4, tightly packed rows).
+    /// \return true when the buffer was filled.
+    /// \remarks When the target is not smaller than the canvas the result is exactly the one of
+    /// ReadFrameBGRA32Premultiplied. Uses per-thread scratch rows, no allocation per call.
+    bool ReadFrameBGRA32PremultipliedScaled(uint32_t index, int32_t basis, uint32_t targetWidth,
+                                            uint32_t targetHeight, FrameRegion& region,
+                                            const std::function<uint8_t*(size_t)>& allocate);
+
     /// \brief Gets BGRA pixel data with premultiplied alpha for the specified frame, scaled to
     /// target dimensions.
     /// \param index The zero-based index of the frame.

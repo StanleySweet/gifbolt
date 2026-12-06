@@ -949,6 +949,93 @@ uint32_t GifDecoder::GetFrameDelayMs(uint32_t index) const
 bool GifDecoder::ReadFrameBGRA32Premultiplied(uint32_t index, int32_t basis, FrameRegion& region,
                                               const std::function<uint8_t*(size_t)>& allocate)
 {
+    return ReadFrameBGRA32PremultipliedScaled(index, basis, 0, 0, region, allocate);
+}
+
+namespace
+{
+/// Overlap of the source pixel i with the span [a, b).
+inline float Overlap(uint32_t i, double a, double b)
+{
+    return static_cast<float>(std::min(static_cast<double>(i) + 1.0, b) -
+                              std::max(static_cast<double>(i), a));
+}
+
+/// Writes the area average of the source rows into the target rectangle [tx0, tx1) x [ty0, ty1)
+/// of a canvas scaled from srcW x srcH to dstW x dstH. source is straight RGBA.
+void AreaAverageRegion(const uint32_t* source, uint32_t srcW, uint32_t srcH, uint32_t dstW,
+                       uint32_t dstH, uint32_t tx0, uint32_t ty0, uint32_t tx1, uint32_t ty1,
+                       uint8_t* target)
+{
+    const double fx = static_cast<double>(srcW) / dstW;
+    const double fy = static_cast<double>(srcH) / dstH;
+    const uint32_t rw = tx1 - tx0;
+    const uint32_t sx0 = static_cast<uint32_t>(std::floor(tx0 * fx));
+    const uint32_t sx1 = std::min(srcW, static_cast<uint32_t>(std::ceil(tx1 * fx)));
+
+    // Per-thread scratch, grown once: a decode allocates nothing after the first frame.
+    thread_local std::vector<uint8_t> srcRow;
+    thread_local std::vector<float> rowSum;
+    thread_local std::vector<float> acc;
+    srcRow.resize(static_cast<size_t>(sx1 - sx0) * 4);
+    rowSum.resize(static_cast<size_t>(rw) * 4);
+    acc.resize(static_cast<size_t>(rw) * 4);
+
+    const float norm = static_cast<float>(1.0 / (fx * fy));
+    for (uint32_t ty = ty0; ty < ty1; ++ty)
+    {
+        const double ya = ty * fy;
+        const double yb = std::min(static_cast<double>(srcH), (ty + 1) * fy);
+        const uint32_t sy0 = static_cast<uint32_t>(std::floor(ya));
+        const uint32_t sy1 = std::min(srcH, static_cast<uint32_t>(std::ceil(yb)));
+        std::fill(acc.begin(), acc.end(), 0.0f);
+        for (uint32_t sy = sy0; sy < sy1; ++sy)
+        {
+            const float wy = Overlap(sy, ya, yb);
+            if (wy <= 0.0f)
+            {
+                continue;
+            }
+            Renderer::PixelFormats::ConvertRGBAToBGRAPremultipliedChunk(
+                reinterpret_cast<const uint8_t*>(source + static_cast<size_t>(sy) * srcW + sx0),
+                srcRow.data(), 0, sx1 - sx0);
+            for (uint32_t tx = tx0; tx < tx1; ++tx)
+            {
+                const double xa = tx * fx;
+                const double xb = std::min(static_cast<double>(srcW), (tx + 1) * fx);
+                const uint32_t i0 = static_cast<uint32_t>(std::floor(xa));
+                const uint32_t i1 = std::min(srcW, static_cast<uint32_t>(std::ceil(xb)));
+                float b = 0, g = 0, r = 0, a = 0;
+                for (uint32_t i = i0; i < i1; ++i)
+                {
+                    const float w = Overlap(i, xa, xb);
+                    const uint8_t* p = &srcRow[static_cast<size_t>(i - sx0) * 4];
+                    b += w * p[0];
+                    g += w * p[1];
+                    r += w * p[2];
+                    a += w * p[3];
+                }
+                float* out = &acc[static_cast<size_t>(tx - tx0) * 4];
+                out[0] += wy * b;
+                out[1] += wy * g;
+                out[2] += wy * r;
+                out[3] += wy * a;
+            }
+        }
+        uint8_t* dst = target + static_cast<size_t>(ty - ty0) * rw * 4;
+        for (size_t k = 0; k < static_cast<size_t>(rw) * 4; ++k)
+        {
+            dst[k] = static_cast<uint8_t>(std::min(255.0f, acc[k] * norm + 0.5f));
+        }
+    }
+}
+}  // namespace
+
+bool GifDecoder::ReadFrameBGRA32PremultipliedScaled(uint32_t index, int32_t basis,
+                                                    uint32_t targetWidth, uint32_t targetHeight,
+                                                    FrameRegion& region,
+                                                    const std::function<uint8_t*(size_t)>& allocate)
+{
     _pImpl->WaitForSlurp();
     Impl& impl = *_pImpl;
     if (impl._slurpFailed || !impl._gif || index >= impl._frameCount)
@@ -1018,6 +1105,35 @@ bool GifDecoder::ReadFrameBGRA32Premultiplied(uint32_t index, int32_t basis, Fra
                 usedBasis = basis;
             }
         }
+    }
+
+    // 0 means the native size; a target that is not smaller on either axis is the native size too.
+    uint32_t dstW = targetWidth == 0 ? impl._width : std::min(targetWidth, impl._width);
+    uint32_t dstH = targetHeight == 0 ? impl._height : std::min(targetHeight, impl._height);
+    const bool scaled = dstW != impl._width || dstH != impl._height;
+    if (scaled)
+    {
+        // Outwards: a scaled pixel is touched by the source rows and columns it covers.
+        const uint64_t w = impl._width;
+        const uint64_t h = impl._height;
+        const uint32_t tx0 = static_cast<uint32_t>(left * static_cast<uint64_t>(dstW) / w);
+        const uint32_t ty0 = static_cast<uint32_t>(top * static_cast<uint64_t>(dstH) / h);
+        const uint32_t tx1 = static_cast<uint32_t>(
+            std::min<uint64_t>(dstW, (right * static_cast<uint64_t>(dstW) + w - 1) / w));
+        const uint32_t ty1 = static_cast<uint32_t>(
+            std::min<uint64_t>(dstH, (bottom * static_cast<uint64_t>(dstH) + h - 1) / h));
+        region.x = tx0;
+        region.y = ty0;
+        region.width = tx1 - tx0;
+        region.height = ty1 - ty0;
+        region.basis = usedBasis;
+        uint8_t* out = allocate(static_cast<size_t>(region.width) * region.height * 4);
+        if (out == nullptr)
+        {
+            return false;
+        }
+        AreaAverageRegion(source, impl._width, impl._height, dstW, dstH, tx0, ty0, tx1, ty1, out);
+        return true;
     }
 
     region.x = left;

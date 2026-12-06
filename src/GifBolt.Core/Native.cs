@@ -83,7 +83,7 @@ namespace GifBolt
     /// </summary>
     public enum ScalingFilter
     {
-        /// <summary>No scaling - display at native GIF resolution (fastest, pixel-perfect).</summary>
+        /// <summary>No scaling filter: native GIF resolution, except that an image shown smaller than the GIF gets the frames shrunk to its size with <see cref="Area"/> (opt out with DownscaleToDisplay).</summary>
         None = -1,
 
         /// <summary>Nearest-neighbor (point) sampling - fastest scaling, lowest quality.</summary>
@@ -97,6 +97,13 @@ namespace GifBolt
 
         /// <summary>Lanczos resampling - highest quality, slowest.</summary>
         Lanczos = 3,
+
+        /// <summary>
+        /// Exact area average: every output pixel is the mean of the source pixels it covers. The best
+        /// quality for shrinking and cheap; it only shrinks (an output larger than the GIF stays native).
+        /// Chosen automatically for images shown smaller than the GIF while the filter is <see cref="None"/>.
+        /// </summary>
+        Area = 4,
     }
 
     /// <summary>
@@ -790,6 +797,27 @@ namespace GifBolt.Internal
         [DllImport(LibraryName, EntryPoint = "gb_decoder_get_frame_region_bgra32_premultiplied_buffer", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int gb_decoder_get_frame_region_bgra32_premultiplied_buffer(
             DecoderHandle decoder, int index, int basis, out IntPtr buffer, out int x, out int y, out int width, out int height, out int usedBasis, out int byteCount);
+
+        /// <summary>
+        /// Like <see cref="gb_decoder_get_frame_region_bgra32_premultiplied_buffer"/>, for the frame scaled down
+        /// to the target size with an exact area average; the region is in scaled pixels.
+        /// </summary>
+        /// <param name="decoder">Pointer to the decoder.</param>
+        /// <param name="index">Index of the frame.</param>
+        /// <param name="basis">The frame the caller's bitmap shows now, or -1 when unknown.</param>
+        /// <param name="targetWidth">The scaled canvas width; 0 or the canvas width means native.</param>
+        /// <param name="targetHeight">The scaled canvas height; 0 or the canvas height means native.</param>
+        /// <param name="buffer">Returns the pixel buffer handle.</param>
+        /// <param name="x">Returns the left edge of the region.</param>
+        /// <param name="y">Returns the top edge of the region.</param>
+        /// <param name="width">Returns the width of the region.</param>
+        /// <param name="height">Returns the height of the region.</param>
+        /// <param name="usedBasis">Returns basis when the region is relative to it, -1 for the whole canvas.</param>
+        /// <param name="byteCount">Returns the number of bytes in the pixel buffer.</param>
+        /// <returns>1 if successful; 0 otherwise.</returns>
+        [DllImport(LibraryName, EntryPoint = "gb_decoder_get_frame_region_bgra32_premultiplied_scaled_buffer", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int gb_decoder_get_frame_region_bgra32_premultiplied_scaled_buffer(
+            DecoderHandle decoder, int index, int basis, int targetWidth, int targetHeight, out IntPtr buffer, out int x, out int y, out int width, out int height, out int usedBasis, out int byteCount);
 
         /// <summary>
         /// Gets scaled BGRA32 premultiplied pixel data as a reference-counted buffer.

@@ -46,6 +46,7 @@ namespace GifBolt.Wpf
             image.IsVisibleChanged += this.OnImageVisibilityChanged;
             image.Loaded += this.OnImageLoaded;
             image.Unloaded += this.OnImageUnloaded;
+            this.CaptureDisplay();
             this.BeginLoad(path, bytes, onLoaded, onError);
         }
 
@@ -66,6 +67,17 @@ namespace GifBolt.Wpf
         /// </summary>
         /// <param name="duration">How long to keep looping.</param>
         internal void SetRepeatDuration(TimeSpan? duration) => this._repeatDuration = duration;
+
+        /// <summary>Reads how the image is laid out, for the worker thread that decodes the first frame. UI thread only.</summary>
+        protected virtual void CaptureDisplay()
+        {
+        }
+
+        /// <summary>Turns decoding at the displayed size on or off; only the bitmap controller has anything to shrink.</summary>
+        /// <param name="enabled">Whether frames shrink to the displayed size.</param>
+        internal virtual void SetDownscaleToDisplay(bool enabled)
+        {
+        }
 
         /// <summary>Gets the Image control being animated.</summary>
         protected Image Image { get; }

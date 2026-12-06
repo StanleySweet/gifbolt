@@ -24,6 +24,12 @@ namespace WpfBench
 
             // "d3d" draws through D3DImage (GifBolt only); anything else uses the default WriteableBitmap mode.
             bool d3d = args.Length > 4 && args[4] == "d3d";
+
+            // "native" turns off shrinking to the displayed size (GifBolt only), the behavior before DownscaleToDisplay.
+            bool native = args.Length > 4 && args[4] == "native";
+
+            // Displayed size of every image in layout units.
+            int size = args.Length > 5 ? int.Parse(args[5]) : 128;
 #if GIFBOLT
             if (d3d && !D3DUsable(gif))
             {
@@ -47,7 +53,7 @@ namespace WpfBench
             var images = new Image[count];
             for (int i = 0; i < count; i++)
             {
-                var image = new Image { Width = 128, Height = 128 };
+                var image = new Image { Width = size, Height = size };
                 images[i] = image;
                 panel.Children.Add(image);
                 AnimationBehavior.AddLoadedHandler(image, (s, e) =>
@@ -60,6 +66,11 @@ namespace WpfBench
                     }
                 });
 #if GIFBOLT
+                if (native)
+                {
+                    AnimationBehavior.SetDownscaleToDisplay(image, false);
+                }
+
                 if (d3d)
                 {
                     AnimationBehavior.SetRenderMode(image, GifBolt.Wpf.GifRenderMode.D3DImage);

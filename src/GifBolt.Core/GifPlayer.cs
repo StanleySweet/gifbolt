@@ -397,6 +397,14 @@ public sealed class GifPlayer : IDisposable
     /// <returns>True when a non-empty buffer was produced.</returns>
     internal bool TryGetFrameBuffer(int frameIndex, int displayWidth, int displayHeight, ScalingFilter filter, out int width, out int height, out PixelBuffer buffer)
     {
+        if (filter == ScalingFilter.Area)
+        {
+            bool ok = this.TryGetFrameRegion(frameIndex, displayWidth, displayHeight, filter, -1, out FrameRegion whole, out buffer);
+            width = whole.Width;
+            height = whole.Height;
+            return ok && buffer.IsValid && buffer.SizeInBytes > 0;
+        }
+
         if (filter == ScalingFilter.None)
         {
             width = this.Width;
@@ -415,7 +423,7 @@ public sealed class GifPlayer : IDisposable
     }
 
     /// <summary>
-    /// Decodes a frame like <see cref="TryGetFrameBuffer"/>; without a scaling filter and when <paramref name="basis"/>
+    /// Decodes a frame like <see cref="TryGetFrameBuffer"/>; without a scaling filter (or with <see cref="ScalingFilter.Area"/>, in scaled pixels) and when <paramref name="basis"/>
     /// is the previous frame, only the part that changed since that frame is returned.
     /// </summary>
     /// <param name="frameIndex">The frame to decode.</param>
@@ -428,7 +436,15 @@ public sealed class GifPlayer : IDisposable
     /// <returns>True when a non-empty buffer was produced.</returns>
     internal bool TryGetFrameRegion(int frameIndex, int displayWidth, int displayHeight, ScalingFilter filter, int basis, out FrameRegion region, out PixelBuffer buffer)
     {
-        if (filter != ScalingFilter.None || this._decoder == null || frameIndex < 0 || frameIndex >= this.FrameCount)
+        bool area = filter == ScalingFilter.Area;
+        if (area && (this._decoder == null || frameIndex < 0 || frameIndex >= this.FrameCount))
+        {
+            region = default;
+            buffer = default;
+            return false;
+        }
+
+        if ((filter != ScalingFilter.None && !area) || this._decoder == null || frameIndex < 0 || frameIndex >= this.FrameCount)
         {
             bool ok = this.TryGetFrameBuffer(frameIndex, displayWidth, displayHeight, filter, out int width, out int height, out buffer);
             region = new FrameRegion(0, 0, width, height, -1);
@@ -444,8 +460,8 @@ public sealed class GifPlayer : IDisposable
         {
             if (this._decoder != null)
             {
-                result = Native.gb_decoder_get_frame_region_bgra32_premultiplied_buffer(
-                    this._decoder, frameIndex, basis, out handle, out x, out y, out w, out h, out usedBasis, out byteCount);
+                result = Native.gb_decoder_get_frame_region_bgra32_premultiplied_scaled_buffer(
+                    this._decoder, frameIndex, basis, area ? displayWidth : 0, area ? displayHeight : 0, out handle, out x, out y, out w, out h, out usedBasis, out byteCount);
                 this.CacheDelayLocked(frameIndex);
             }
         }

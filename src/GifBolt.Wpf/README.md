@@ -67,6 +67,14 @@ string source = AnimationBehavior.GetSourceUri(myImage);
 - `"3x"` - Repeat 3 times
 - `"1x"` - Play once
 
+### Displayed size
+
+By default (no `ScalingFilter` set, `Stretch` not `None`) an image shown smaller than its GIF is decoded
+at the size it is shown at, in device pixels: a 500 px GIF in a 100 px thumbnail costs a 100 px bitmap
+instead of a 500 px one. The bitmap keeps the GIF's layout size, a size change is applied after 150 ms and
+only when it is more than 25 %, and the GIF is never enlarged. Turn it off with
+`gif:AnimationBehavior.DownscaleToDisplay="False"`. Avalonia has the same property.
+
 ## Requirements
 
 - .NET Framework 4.7.2+

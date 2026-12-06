@@ -394,7 +394,7 @@ namespace GifBolt
                 return false;
             }
 
-            ScalingFilter filter = this.CurrentScalingFilter;
+            ScalingFilter filter = this.ResolveFilter(player, displayWidth, displayHeight);
             int wantedBasis = useRegions ? basis : -1;
             FrameDecodeAhead? ahead = this._decodeAhead;
             if ((ahead == null || !ahead.TryTake(frameIndex, displayWidth, displayHeight, filter, wantedBasis, out region, out buffer))
@@ -411,6 +411,28 @@ namespace GifBolt
 
             return true;
         }
+
+        /// <summary>
+        /// The filter a decode at the given size uses: the explicit one, or, without one, the exact area
+        /// average when the size is smaller than the GIF (and native otherwise).
+        /// </summary>
+        private ScalingFilter ResolveFilter(GifPlayer player, int displayWidth, int displayHeight)
+        {
+            ScalingFilter filter = this.CurrentScalingFilter;
+            if (filter != ScalingFilter.None)
+            {
+                return filter;
+            }
+
+            bool smaller = displayWidth >= 1 && displayHeight >= 1 && (displayWidth < player.Width || displayHeight < player.Height);
+            return smaller ? ScalingFilter.Area : ScalingFilter.None;
+        }
+
+        /// <summary>
+        /// Throws away the frame decoded ahead, for a change of the decode size. A frame decoded for the
+        /// old size is never shown: it is dropped here, or discarded when its decode finishes.
+        /// </summary>
+        protected void InvalidateDecodeAhead() => this._decodeAhead?.Invalidate();
 
         /// <summary>Like <see cref="TryGetFrameBuffer"/> but copies the pixels to a managed array.</summary>
         /// <param name="frameIndex">The frame to decode.</param>

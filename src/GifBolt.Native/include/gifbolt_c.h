@@ -288,6 +288,17 @@ extern "C"
         gb_decoder_t decoder, int index, int basis, gb_pixel_buffer_t* buffer, int* x, int* y,
         int* width, int* height, int* usedBasis, int* byteCount);
 
+    /// \brief Like gb_decoder_get_frame_region_bgra32_premultiplied_buffer, for the frame scaled
+    /// down to targetWidth x targetHeight with an exact area average (premultiplied alpha).
+    /// \param targetWidth The scaled canvas width; 0 or not below the canvas width means native.
+    /// \param targetHeight The scaled canvas height; 0 or not below the canvas height means native.
+    /// \remarks x, y, width and height are in scaled canvas pixels; the region of a changed part is
+    /// rounded outwards. A target as large as the canvas gives exactly the unscaled result.
+    GB_API int gb_decoder_get_frame_region_bgra32_premultiplied_scaled_buffer(
+        gb_decoder_t decoder, int index, int basis, int targetWidth, int targetHeight,
+        gb_pixel_buffer_t* buffer, int* x, int* y, int* width, int* height, int* usedBasis,
+        int* byteCount);
+
     /// \brief Gets scaled BGRA32 premultiplied pixel data as a reference-counted buffer.
     /// \param decoder The decoder handle.
     /// \param index The zero-based frame index.

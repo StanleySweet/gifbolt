@@ -11,6 +11,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using GifBolt;
 
 namespace GifBolt.Wpf
@@ -28,6 +29,14 @@ namespace GifBolt.Wpf
         private byte[]? _cachedTransparentFill;
         private int _cachedFillWidth;
         private int _cachedFillHeight;
+        private bool _downscale = true;
+        private double _dpiScaleX = 1;
+        private double _dpiScaleY = 1;
+        private DispatcherTimer? _resizeTimer;
+        private volatile DisplayBox _display = DisplayBox.Unknown;
+
+        // A resize settles for this long before the bitmap is rebuilt for it.
+        private const int ResizeDebounceMs = 150;
 
         /// <summary>
         /// Initializes a new instance of the <see cref="GifAnimationController"/> class from a file.
@@ -60,8 +69,9 @@ namespace GifBolt.Wpf
         /// <inheritdoc/>
         protected override void PrepareInBackground()
         {
-            // Decode frame 0 off the UI thread.
-            this._initialPixels = this.GetFramePixels(0, (int)this.Image.ActualWidth, (int)this.Image.ActualHeight, out this._initialWidth, out this._initialHeight);
+            // Decode frame 0 off the UI thread, at the size the image shows it (the layout is read as it is now).
+            var (width, height) = this.DesiredBitmapSize();
+            this._initialPixels = this.GetFramePixels(0, width, height, out this._initialWidth, out this._initialHeight);
 
             // The native prefetcher raced with disposal when GIFs were switched quickly; the decode-ahead
             // of the base class (enabled in AttachOnUi) replaces it and is stopped before the player is freed.
@@ -71,7 +81,7 @@ namespace GifBolt.Wpf
         /// <inheritdoc/>
         protected override void AttachOnUi()
         {
-            var wb = new WriteableBitmap(this._initialWidth, this._initialHeight, 96, 96, PixelFormats.Bgra32, null);
+            var wb = this.NewBitmap(this._initialWidth, this._initialHeight);
             if (this._initialPixels != null && this._initialPixels.Length > 0)
             {
                 wb.WritePixels(new Int32Rect(0, 0, this._initialWidth, this._initialHeight), this._initialPixels, this._initialWidth * 4, 0);
@@ -81,11 +91,145 @@ namespace GifBolt.Wpf
             this._writeableBitmap = wb;
             this.Image.Source = wb;
             this.EnableDecodeAhead();
+            this.Image.SizeChanged += this.OnImageSizeChanged;
+
+            // The layout may have changed while loading.
+            this.ApplyBitmapSize(false);
+        }
+
+        /// <summary>
+        /// Turns shrinking to the displayed size on or off (on by default). Off keeps the bitmap at the GIF's size
+        /// unless a scaling filter is set.
+        /// </summary>
+        /// <param name="enabled">Whether frames are decoded at the displayed size when that is smaller than the GIF.</param>
+        internal override void SetDownscaleToDisplay(bool enabled)
+        {
+            if (this._downscale != enabled)
+            {
+                this._downscale = enabled;
+                this.ApplyBitmapSize(true);
+            }
+        }
+
+        // The bitmap keeps the layout size of the full GIF (its dpi shrinks with it), so shrinking never
+        // changes how big an image without a fixed size is laid out.
+        private WriteableBitmap NewBitmap(int width, int height)
+        {
+            int nativeWidth = this.Player?.Width ?? width;
+            int nativeHeight = this.Player?.Height ?? height;
+            return new WriteableBitmap(width, height, 96.0 * width / nativeWidth, 96.0 * height / nativeHeight, PixelFormats.Bgra32, null);
+        }
+
+        private void UpdateDpiScale()
+        {
+            try
+            {
+                DpiScale dpi = VisualTreeHelper.GetDpi(this.Image);
+                this._dpiScaleX = dpi.DpiScaleX;
+                this._dpiScaleY = dpi.DpiScaleY;
+            }
+            catch (InvalidOperationException)
+            {
+                // Not on the UI thread or no dpi yet: the last known scale stays.
+            }
+        }
+
+        /// <summary>Reads the image's layout. UI thread only; the worker decodes with the last reading.</summary>
+        protected override void CaptureDisplay()
+        {
+            var image = this.Image;
+            this.UpdateDpiScale();
+            DisplayStretch stretch;
+            switch (image.Stretch)
+            {
+                case Stretch.Fill:
+                    stretch = DisplayStretch.Fill;
+                    break;
+                case Stretch.Uniform:
+                    stretch = DisplayStretch.Uniform;
+                    break;
+                case Stretch.UniformToFill:
+                    stretch = DisplayStretch.UniformToFill;
+                    break;
+                default:
+                    stretch = DisplayStretch.None;
+                    break;
+            }
+
+            if (image.StretchDirection == StretchDirection.UpOnly)
+            {
+                stretch = DisplayStretch.None;
+            }
+
+            double width = image.ActualWidth;
+            double height = image.ActualHeight;
+            this._display = new DisplayBox(stretch, width, height, width * this._dpiScaleX, height * this._dpiScaleY);
+        }
+
+        private (int Width, int Height) DesiredBitmapSize()
+            => this._display.DecodeSize(this.Player?.Width ?? 0, this.Player?.Height ?? 0, this.CurrentScalingFilter, this._downscale);
+
+        /// <summary>
+        /// Rebuilds the bitmap when the size it should have differs from the current one: always when
+        /// <paramref name="force"/>, otherwise only for a change of more than a quarter.
+        /// </summary>
+        private void ApplyBitmapSize(bool force)
+        {
+            if (this.IsDisposed || this.Player == null || this._writeableBitmap == null)
+            {
+                return;
+            }
+
+            this.CaptureDisplay();
+            var (width, height) = this.DesiredBitmapSize();
+            int current = this._writeableBitmap.PixelWidth;
+            int currentHeight = this._writeableBitmap.PixelHeight;
+            if (width < 1 || height < 1 || (width == current && height == currentHeight)
+                || (!force && !DisplayFit.IsMeaningfulChange(current, currentHeight, width, height)))
+            {
+                return;
+            }
+
+            // Frames decoded for the old size are never shown.
+            this.InvalidateDecodeAhead();
+            this._writeableBitmap = this.NewBitmap(width, height);
+            this._bitmapFrame = -1;
+            this.Image.Source = this._writeableBitmap;
+            this.RenderFrame(this.Player.CurrentFrame);
+        }
+
+        private void OnImageSizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            if (this.IsDisposed)
+            {
+                return;
+            }
+
+            if (this._resizeTimer == null)
+            {
+                this._resizeTimer = new DispatcherTimer(DispatcherPriority.Background)
+                {
+                    Interval = TimeSpan.FromMilliseconds(ResizeDebounceMs),
+                };
+                this._resizeTimer.Tick += this.OnResizeSettled;
+            }
+
+            this._resizeTimer.Stop();
+            this._resizeTimer.Start();
+        }
+
+        private void OnResizeSettled(object? sender, EventArgs e)
+        {
+            this._resizeTimer?.Stop();
+            this.ApplyBitmapSize(false);
         }
 
         /// <inheritdoc/>
         protected override void ReleaseVisuals()
         {
+            this.Image.SizeChanged -= this.OnImageSizeChanged;
+            this._resizeTimer?.Stop();
+            this._resizeTimer = null;
             this._writeableBitmap = null;
             this._bitmapFrame = -1;
         }
@@ -118,35 +262,15 @@ namespace GifBolt.Wpf
             {
                 try
                 {
-                    int nativeWidth = this.Player.Width;
-                    int nativeHeight = this.Player.Height;
-
-                    // Get the current display size
-                    int displayWidth = Math.Max(1, (int)this.Image.ActualWidth);
-                    int displayHeight = Math.Max(1, (int)this.Image.ActualHeight);
-
-                    if (displayWidth < 10 || displayHeight < 10)
-                    {
-                        displayWidth = nativeWidth;
-                        displayHeight = nativeHeight;
-                    }
-
-                    // Determine target bitmap dimensions based on filter
-                    int targetWidth = filter == ScalingFilter.None ? nativeWidth : displayWidth;
-                    int targetHeight = filter == ScalingFilter.None ? nativeHeight : displayHeight;
+                    this.CaptureDisplay();
+                    var (targetWidth, targetHeight) = this.DesiredBitmapSize();
 
                     // Recreate bitmap if dimensions changed
                     if (this._writeableBitmap.PixelWidth != targetWidth ||
                         this._writeableBitmap.PixelHeight != targetHeight)
                     {
-                        this._writeableBitmap = new WriteableBitmap(
-                            targetWidth,
-                            targetHeight,
-                            96,
-                            96,
-                            PixelFormats.Bgra32,
-                            null);
-
+                        this.InvalidateDecodeAhead();
+                        this._writeableBitmap = this.NewBitmap(targetWidth, targetHeight);
                         this.Image.Source = this._writeableBitmap;
                     }
 
@@ -218,7 +342,7 @@ namespace GifBolt.Wpf
 
                     this._writeableBitmap.WritePixels(
                         new Int32Rect(0, 0, region.Width, region.Height), buffer.DataPointer, buffer.SizeInBytes, region.Width * 4);
-                    if (whole && this.CurrentScalingFilter == ScalingFilter.None)
+                    if (whole && this.CurrentScalingFilter == ScalingFilter.None)  // also at the shrunk size
                     {
                         this._bitmapFrame = frameIndex;
                     }

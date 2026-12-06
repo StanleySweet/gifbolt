@@ -44,6 +44,9 @@ namespace GifBolt.Avalonia.Specs
                     var end = DateTime.UtcNow.AddMilliseconds(timeoutMs);
                     while (DateTime.UtcNow < end)
                     {
+                        // The headless render timer is manual: layout only runs when a tick is forced.
+                        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                        Dispatcher.UIThread.RunJobs();
                         if (condition())
                         {
                             return true;

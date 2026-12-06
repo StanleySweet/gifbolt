@@ -547,8 +547,8 @@ extern "C"
             decoder, index, -1, buffer, &x, &y, &width, &height, &usedBasis, byteCount);
     }
 
-    GB_API int gb_decoder_get_frame_region_bgra32_premultiplied_buffer(
-        gb_decoder_t decoder, int index, int basis, gb_pixel_buffer_t* buffer, int* x, int* y, int* width,
+    GB_API int gb_decoder_get_frame_region_bgra32_premultiplied_scaled_buffer(
+        gb_decoder_t decoder, int index, int basis, int targetWidth, int targetHeight, gb_pixel_buffer_t* buffer, int* x, int* y, int* width,
         int* height, int* usedBasis, int* byteCount)
     {
         if (buffer == nullptr || x == nullptr || y == nullptr || width == nullptr || height == nullptr ||
@@ -567,8 +567,10 @@ extern "C"
         {
             auto* dec = reinterpret_cast<GifDecoder*>(decoder);
             FrameRegion region;
-            const bool ok = dec->ReadFrameBGRA32Premultiplied(
-                static_cast<uint32_t>(index), static_cast<int32_t>(basis), region,
+            const bool ok = dec->ReadFrameBGRA32PremultipliedScaled(
+                static_cast<uint32_t>(index), static_cast<int32_t>(basis),
+                static_cast<uint32_t>(std::max(targetWidth, 0)),
+                static_cast<uint32_t>(std::max(targetHeight, 0)), region,
                 [&pixelBuf](size_t size) -> uint8_t*
                 {
                     if (size == 0)
@@ -597,6 +599,14 @@ extern "C"
             delete pixelBuf;
             return 0;
         }
+    }
+
+    GB_API int gb_decoder_get_frame_region_bgra32_premultiplied_buffer(
+        gb_decoder_t decoder, int index, int basis, gb_pixel_buffer_t* buffer, int* x, int* y, int* width,
+        int* height, int* usedBasis, int* byteCount)
+    {
+        return gb_decoder_get_frame_region_bgra32_premultiplied_scaled_buffer(
+            decoder, index, basis, 0, 0, buffer, x, y, width, height, usedBasis, byteCount);
     }
 
     GB_API int gb_decoder_get_frame_pixels_bgra32_premultiplied_scaled_buffer(
