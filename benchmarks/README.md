@@ -43,6 +43,27 @@ canvas and frame cache.
 A shared CI runner is noisy (CPU and frames/s moved by several percent between runs,
 the XamlAnimatedGif CPU row by much more): treat the ratios as indicative.
 
+## Latest run (5b69801, run 47673224570, windows-latest)
+
+| library | images | frames/s | CPU | alloc MB/s | peak WS MB | private MB | UI busy | UI late p95 / max ms |
+|---|---|---|---|---|---|---|---|---|
+| GifBolt sample | 1 | 7.8 | 2.3 % | 0.1 | 59.6 | 42 | 0.5 % | 21 / 27 |
+| Xag sample | 1 | 7.9 | 5.8 % | 6.6 | 64.6 | 46 | 0.8 % | 17 / 59 |
+| GifBolt sample | 8 | 62.2 | 7.0 % | 0.2 | 77.1 | 60 | 0.9 % | 22 / 28 |
+| Xag sample | 8 | 62.9 | 32.5 % | 52.9 | 74.4 | 56 | 4.5 % | 22 / 45 |
+| GifBolt sample | 32 | 247.8 | 29.8 % | 0.8 | 128.8 | 110 | 2.6 % | 22 / 28 |
+| Xag sample | 32 | 250.8 | 116.3 % | 210.9 | 117.9 | 100 | 24.4 % | 26 / 86 |
+| GifBolt large | 1 | 20.1 | 8.3 % | 0.2 | 70.9 | 52 | 1.2 % | 22 / 28 |
+| Xag large | 1 | 20.6 | 8.1 % | 11.7 | 69.4 | 54 | 2.2 % | 22 / 31 |
+| GifBolt large | 4 | 78.8 | 26.8 % | 0.3 | 111.9 | 93 | 2.1 % | 22 / 32 |
+| Xag large | 4 | 81.9 | 21.0 % | 46.2 | 95.5 | 69 | 6.5 % | 22 / 60 |
+
+Same frame rate everywhere (set by the GIF delays). GifBolt uses 2 to 4 times less CPU on the
+small GIF and about 3 to 9 times less UI-thread time, but on the 500 px GIF with 4 images it uses
+more total CPU (26.8 % vs 21.0 %) and more memory (112 vs 96 MB peak, 93 vs 69 MB private) than
+XamlAnimatedGif. Its max UI lateness is lower in every row except sample x1 and large x1 where both
+are within noise. One run on a shared runner: treat the ratios as indicative.
+
 ## UI-thread load and decode-ahead
 
 Two columns measure how much the UI thread has to do: `UI busy` is the share of wall time spent
