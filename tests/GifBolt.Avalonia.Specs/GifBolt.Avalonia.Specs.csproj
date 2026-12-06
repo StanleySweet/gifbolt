@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: MIT -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RollForward>LatestMajor</RollForward>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>GifBolt.Avalonia.Specs</RootNamespace>
+    <!-- Folder holding the native library built by CMake; override with -p:NativeLibDir=... -->
+    <NativeLibDir Condition="'$(NativeLibDir)' == ''">$(MSBuildThisFileDirectory)../../build/src/GifBolt.Native</NativeLibDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Headless" Version="11.3.11" />
+    <PackageReference Include="Avalonia.Skia" Version="11.3.11" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="Reqnroll.xUnit" Version="3.3.4" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/GifBolt.Core/GifBolt.Core.csproj" />
+    <ProjectReference Include="../../src/GifBolt.Avalonia/GifBolt.Avalonia.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="$(NativeLibDir)/libGifBolt.Native.dylib" Condition="Exists('$(NativeLibDir)/libGifBolt.Native.dylib')" CopyToOutputDirectory="PreserveNewest" Link="%(Filename)%(Extension)" />
+    <Content Include="$(NativeLibDir)/libGifBolt.Native.so" Condition="Exists('$(NativeLibDir)/libGifBolt.Native.so')" CopyToOutputDirectory="PreserveNewest" Link="%(Filename)%(Extension)" />
+    <Content Include="$(NativeLibDir)/GifBolt.Native.dll" Condition="Exists('$(NativeLibDir)/GifBolt.Native.dll')" CopyToOutputDirectory="PreserveNewest" Link="%(Filename)%(Extension)" />
+    <Content Include="../assets/sample.gif" CopyToOutputDirectory="PreserveNewest" Link="assets/sample.gif" />
+  </ItemGroup>
+</Project>

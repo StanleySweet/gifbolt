@@ -42,6 +42,10 @@ jobs:
         shell: bash
         run: dotnet test tests/GifBolt.Specs -c Release -p:NativeLibDir="$GITHUB_WORKSPACE/${{ matrix.lib-dir }}"
 
+      - name: Avalonia headless specs
+        shell: bash
+        run: dotnet test tests/GifBolt.Avalonia.Specs -c Release -p:NativeLibDir="$GITHUB_WORKSPACE/${{ matrix.lib-dir }}"
+
   # Windows-only front end: WPF (net472) must compile, and its XamlAnimatedGif-compatible API is exercised
   # against the real native library on a real WPF dispatcher.
   wpf:
