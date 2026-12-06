@@ -62,7 +62,8 @@ namespace GifBolt.Wpf
             // Decode frame 0 off the UI thread.
             this._initialPixels = this.GetFramePixels(0, (int)this.Image.ActualWidth, (int)this.Image.ActualHeight, out this._initialWidth, out this._initialHeight);
 
-            // Prefetching raced with disposal when GIFs were switched quickly; decode on demand instead.
+            // The native prefetcher raced with disposal when GIFs were switched quickly; the decode-ahead
+            // of the base class (enabled in AttachOnUi) replaces it and is stopped before the player is freed.
             this.Player!.EnablePrefetching = false;
         }
 
@@ -78,6 +79,7 @@ namespace GifBolt.Wpf
             this._initialPixels = null;
             this._writeableBitmap = wb;
             this.Image.Source = wb;
+            this.EnableDecodeAhead();
         }
 
         /// <inheritdoc/>

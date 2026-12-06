@@ -233,6 +233,19 @@ namespace GifBolt
         }
 
         /// <summary>
+        /// Decodes the next frame on a background thread while the current one is shown. Call once the
+        /// player is loaded; <see cref="TryGetFrameBuffer"/> then takes frames from it and refills it
+        /// while playing, and pausing, seeking, looping and disposing discard what was decoded ahead.
+        /// </summary>
+        protected void EnableDecodeAhead()
+        {
+            if (this.Player != null && this._decodeAhead == null)
+            {
+                this._decodeAhead = new FrameDecodeAhead(this.Player);
+            }
+        }
+
+        /// <summary>
         /// Keeps every decoded frame in memory instead of the adaptive cache size.
         /// </summary>
         public void CacheAllFrames()
@@ -260,6 +273,7 @@ namespace GifBolt
             }
         }
 
+        private FrameDecodeAhead? _decodeAhead;
         private readonly Stopwatch _frameClock = new Stopwatch();
         private readonly Stopwatch _fpsClock = new Stopwatch();
         private int _fpsFrames;
@@ -361,32 +375,21 @@ namespace GifBolt
                 return false;
             }
 
-            if (this.CurrentScalingFilter == ScalingFilter.None)
+            ScalingFilter filter = this.CurrentScalingFilter;
+            FrameDecodeAhead? ahead = this._decodeAhead;
+            if ((ahead == null || !ahead.TryTake(frameIndex, displayWidth, displayHeight, filter, out width, out height, out buffer))
+                && !player.TryGetFrameBuffer(frameIndex, displayWidth, displayHeight, filter, out width, out height, out buffer))
             {
-                if (!player.TryGetFramePixelsBgra32PremultipliedBuffer(frameIndex, out buffer))
-                {
-                    return false;
-                }
-
-                width = player.Width;
-                height = player.Height;
-            }
-            else
-            {
-                if (displayWidth < 10 || displayHeight < 10)
-                {
-                    displayWidth = player.Width;
-                    displayHeight = player.Height;
-                }
-
-                if (!player.TryGetFramePixelsBgra32PremultipliedScaledBuffer(
-                    frameIndex, displayWidth, displayHeight, out buffer, out width, out height, filter: this.CurrentScalingFilter))
-                {
-                    return false;
-                }
+                return false;
             }
 
-            return buffer.IsValid && buffer.SizeInBytes > 0;
+            // While playing, the frame after this one is decoded in the background.
+            if (ahead != null && this.State == ControllerState.Playing && frameIndex + 1 < player.FrameCount)
+            {
+                ahead.Request(frameIndex + 1, displayWidth, displayHeight, filter);
+            }
+
+            return true;
         }
 
         /// <summary>Like <see cref="TryGetFrameBuffer"/> but copies the pixels to a managed array.</summary>
@@ -464,6 +467,7 @@ namespace GifBolt
 
             if (result.NextFrame == 0 && player.CurrentFrame > 0)
             {
+                this._decodeAhead?.Invalidate();
                 player.ResetCanvas();
             }
 
@@ -594,6 +598,7 @@ namespace GifBolt
                 this.Transition(ControllerState.Paused);
             }
 
+            this._decodeAhead?.Invalidate();
             this.Player.Pause();
             GifPlayer.SetAnimationPlaying(this.AnimationContext, false, false);
         }
@@ -614,6 +619,7 @@ namespace GifBolt
                 this.Transition(ControllerState.Ready);
             }
 
+            this._decodeAhead?.Invalidate();
             this.Player.Stop();
             GifPlayer.SetAnimationPlaying(this.AnimationContext, false, true);
         }
@@ -659,6 +665,7 @@ namespace GifBolt
                 return;
             }
 
+            this._decodeAhead?.Invalidate();
             this.Player.ResetCanvas();
             this.Player.CurrentFrame = frameIndex;
             GifPlayer.SetAnimationCurrentFrame(this.AnimationContext, frameIndex);
@@ -719,6 +726,9 @@ namespace GifBolt
         public virtual void Dispose()
         {
             this.MarkDisposed();
+
+            // Waits for the worker to leave the player before the player is freed.
+            this._decodeAhead?.Dispose();
             if (this.AnimationContext != System.IntPtr.Zero)
             {
                 GifPlayer.DestroyAnimationContext(this.AnimationContext);

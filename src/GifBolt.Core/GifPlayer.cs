@@ -10,6 +10,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Threading;
 using static GifBolt.Internal.Native;
 
 namespace GifBolt;
@@ -58,6 +59,13 @@ public sealed class GifPlayer : IDisposable
     }
 
     private DecoderHandle? _decoder;
+
+    // The native decoder composes frames on one canvas and keeps an LRU cache, so only one thread may use
+    // it at a time. Every decoder call that reads or changes that state runs under this lock.
+    private readonly object _decoderLock = new object();
+
+    // Frame delays read so far (0 = not read). Read without the lock so the UI thread never waits for a decode.
+    private int[]? _delays;
     private SharedGifSource? _shared;
     private Backend _requestedBackend = Backend.Dummy;
 
@@ -276,10 +284,16 @@ public sealed class GifPlayer : IDisposable
             return false;
         }
 
-        IntPtr buffer;
-        int byteCount;
-        int result = Native.gb_decoder_get_frame_pixels_rgba32_buffer(
-            this._decoder, frameIndex, out buffer, out byteCount);
+        IntPtr buffer = IntPtr.Zero;
+        int byteCount = 0;
+        int result = 0;
+        lock (this._decoderLock)
+        {
+            if (this._decoder != null)
+            {
+                result = Native.gb_decoder_get_frame_pixels_rgba32_buffer(this._decoder, frameIndex, out buffer, out byteCount);
+            }
+        }
 
         if (result == 0 || buffer == IntPtr.Zero || byteCount <= 0)
         {
@@ -303,10 +317,17 @@ public sealed class GifPlayer : IDisposable
             return false;
         }
 
-        IntPtr buffer;
-        int byteCount;
-        int result = Native.gb_decoder_get_frame_pixels_bgra32_premultiplied_buffer(
-            this._decoder, frameIndex, out buffer, out byteCount);
+        IntPtr buffer = IntPtr.Zero;
+        int byteCount = 0;
+        int result = 0;
+        lock (this._decoderLock)
+        {
+            if (this._decoder != null)
+            {
+                result = Native.gb_decoder_get_frame_pixels_bgra32_premultiplied_buffer(this._decoder, frameIndex, out buffer, out byteCount);
+                this.CacheDelayLocked(frameIndex);
+            }
+        }
 
         if (result == 0 || buffer == IntPtr.Zero || byteCount <= 0)
         {
@@ -339,11 +360,19 @@ public sealed class GifPlayer : IDisposable
             return false;
         }
 
-        IntPtr buffer;
-        int byteCount;
-        int result = Native.gb_decoder_get_frame_pixels_bgra32_premultiplied_scaled_buffer(
-            this._decoder, frameIndex, targetWidth, targetHeight,
-            out buffer, out outWidth, out outHeight, out byteCount, (int)filter);
+        IntPtr buffer = IntPtr.Zero;
+        int byteCount = 0;
+        int result = 0;
+        lock (this._decoderLock)
+        {
+            if (this._decoder != null)
+            {
+                result = Native.gb_decoder_get_frame_pixels_bgra32_premultiplied_scaled_buffer(
+                    this._decoder, frameIndex, targetWidth, targetHeight,
+                    out buffer, out outWidth, out outHeight, out byteCount, (int)filter);
+                this.CacheDelayLocked(frameIndex);
+            }
+        }
 
         if (result == 0 || buffer == IntPtr.Zero || byteCount <= 0)
         {
@@ -352,6 +381,37 @@ public sealed class GifPlayer : IDisposable
 
         pixelBuffer = new PixelBuffer(buffer, byteCount);
         return true;
+    }
+
+    /// <summary>
+    /// Decodes a frame as premultiplied BGRA32: at native size without a scaling filter, otherwise scaled to the
+    /// display size with that filter.
+    /// </summary>
+    /// <param name="frameIndex">The frame to decode.</param>
+    /// <param name="displayWidth">The target width; below 10 the native size is used.</param>
+    /// <param name="displayHeight">The target height; below 10 the native size is used.</param>
+    /// <param name="filter">The scaling filter; <see cref="ScalingFilter.None"/> keeps the native size.</param>
+    /// <param name="width">The width of the returned pixels.</param>
+    /// <param name="height">The height of the returned pixels.</param>
+    /// <param name="buffer">The native pixel buffer; the caller disposes it.</param>
+    /// <returns>True when a non-empty buffer was produced.</returns>
+    internal bool TryGetFrameBuffer(int frameIndex, int displayWidth, int displayHeight, ScalingFilter filter, out int width, out int height, out PixelBuffer buffer)
+    {
+        if (filter == ScalingFilter.None)
+        {
+            width = this.Width;
+            height = this.Height;
+            return this.TryGetFramePixelsBgra32PremultipliedBuffer(frameIndex, out buffer) && buffer.IsValid && buffer.SizeInBytes > 0;
+        }
+
+        if (displayWidth < 10 || displayHeight < 10)
+        {
+            displayWidth = this.Width;
+            displayHeight = this.Height;
+        }
+
+        return this.TryGetFramePixelsBgra32PremultipliedScaledBuffer(frameIndex, displayWidth, displayHeight, out buffer, out width, out height, filter)
+            && buffer.IsValid && buffer.SizeInBytes > 0;
     }
 
     /// <summary>Gets the display duration of the specified frame.</summary>
@@ -365,7 +425,29 @@ public sealed class GifPlayer : IDisposable
             return 0;
         }
 
-        return Native.gb_decoder_get_frame_delay_ms(this._decoder, frameIndex);
+        int[]? delays = Volatile.Read(ref this._delays);
+        if (delays != null && delays[frameIndex] > 0)
+        {
+            return delays[frameIndex];
+        }
+
+        lock (this._decoderLock)
+        {
+            return this._decoder == null ? 0 : this.CacheDelayLocked(frameIndex);
+        }
+    }
+
+    // Reads a frame's delay from the decoder (which has just decoded it, so it is cached there) and remembers it.
+    private int CacheDelayLocked(int frameIndex)
+    {
+        int delay = Native.gb_decoder_get_frame_delay_ms(this._decoder!, frameIndex);
+        if (delay > 0)
+        {
+            int[] delays = this._delays ??= new int[this.FrameCount];
+            delays[frameIndex] = delay;
+        }
+
+        return delay;
     }
 
     /// <summary>Gets or sets the minimum frame delay (in ms) for GIF playback.</summary>
@@ -375,9 +457,13 @@ public sealed class GifPlayer : IDisposable
         get => this._decoder != null ? Native.gb_decoder_get_min_frame_delay_ms(this._decoder) : 0;
         set
         {
-            if (this._decoder != null)
+            lock (this._decoderLock)
             {
-                Native.gb_decoder_set_min_frame_delay_ms(this._decoder, value);
+                if (this._decoder != null)
+                {
+                    Native.gb_decoder_set_min_frame_delay_ms(this._decoder, value);
+                    this._delays = null;
+                }
             }
         }
     }
@@ -405,9 +491,12 @@ public sealed class GifPlayer : IDisposable
     /// </remarks>
     public void ResetCanvas()
     {
-        if (this._decoder != null)
+        lock (this._decoderLock)
         {
-            Native.gb_decoder_reset_canvas(this._decoder);
+            if (this._decoder != null)
+            {
+                Native.gb_decoder_reset_canvas(this._decoder);
+            }
         }
     }
 
@@ -630,12 +719,15 @@ public sealed class GifPlayer : IDisposable
 
     private void DisposeDecoder()
     {
-        if (this._decoder != null)
+        lock (this._decoderLock)
         {
-            // Stop prefetch thread before disposing
-            Native.gb_decoder_stop_prefetching(this._decoder);
-            this._decoder.Dispose();
-            this._decoder = null;
+            if (this._decoder != null)
+            {
+                // Stop prefetch thread before disposing
+                Native.gb_decoder_stop_prefetching(this._decoder);
+                this._decoder.Dispose();
+                this._decoder = null;
+            }
         }
 
         this.ReleaseSharedSource();

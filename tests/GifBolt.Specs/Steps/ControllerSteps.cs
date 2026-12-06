@@ -81,6 +81,21 @@ namespace GifBolt.Specs
             return (r.ToString(), frame);
         }
 
+        public void EnableAhead() => this.EnableDecodeAhead();
+
+        public byte[]? Pixels(int frame)
+        {
+            bool ok = this.TryGetFrameBuffer(frame, 0, 0, out _, out _, out PixelBuffer buffer);
+            try
+            {
+                return ok ? buffer.ToArray() : null;
+            }
+            finally
+            {
+                buffer.Dispose();
+            }
+        }
+
         public void Visible(bool visible) => this.SetVisible(visible);
 
         public AnimationState NativeState => GifPlayer.GetAnimationState(this.AnimationContext);
@@ -161,6 +176,64 @@ namespace GifBolt.Specs
 
         [When("the animation completes")]
         public void Completes() => this._controller.Finish();
+
+        private byte[][] _reference = Array.Empty<byte[]>();
+        private readonly System.Collections.Generic.List<(int Frame, byte[]? Pixels)> _shown = new System.Collections.Generic.List<(int, byte[]?)>();
+
+        [Given("a controller with the large GIF and decode-ahead")]
+        public void LargeAhead()
+        {
+            var player = new GifPlayer();
+            Assert.True(player.Load(DecodeAheadSteps.LargePath));
+            this._controller.Attach(player);
+            this._controller.EnableAhead();
+            this._reference = DecodeAheadSteps.Reference(DecodeAheadSteps.LargePath);
+        }
+
+        private void Show(int frame) => this._shown.Add((frame, this._controller.Pixels(frame)));
+
+        [When("I show frame (\\d+)")]
+        public void ShowFrame(int frame) => this.Show(frame);
+
+        [When("I go to frame (\\d+) and show it")]
+        public void GoToAndShow(int frame)
+        {
+            this._controller.GoToFrame(frame);
+            this.Show(frame);
+        }
+
+        [When("the controller plays through two loops")]
+        public void TwoLoops()
+        {
+            int n = this._reference.Length;
+            this._controller.Play();
+            this.Show(0);
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            while (this._shown.Count < (2 * n) + 1 && clock.Elapsed < TimeSpan.FromSeconds(20))
+            {
+                var (result, frame) = this._controller.Tick();
+                if (result == "Frame")
+                {
+                    Assert.Equal(this._shown.Count % n, frame);
+                    this.Show(frame);
+                }
+
+                System.Threading.Thread.Sleep(2);
+            }
+
+            Assert.Equal((2 * n) + 1, this._shown.Count);
+        }
+
+        [Then("every shown frame equals its synchronous decode")]
+        public void ShownEqual()
+        {
+            Assert.NotEmpty(this._shown);
+            foreach (var (frame, pixels) in this._shown)
+            {
+                Assert.NotNull(pixels);
+                Assert.True(pixels!.AsSpan().SequenceEqual(this._reference[frame]), $"frame {frame} differs");
+            }
+        }
 
         [When("I rewind the controller")]
         public void Rewind() => this._controller.Rewind();
