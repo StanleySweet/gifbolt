@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk.WindowsDesktop">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net472</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>WpfBench</RootNamespace>
+    <NativeLibDir Condition="'$(NativeLibDir)' == ''">$(MSBuildThisFileDirectory)../../../build/src/GifBolt.Native/Release</NativeLibDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../src/GifBolt.Core/GifBolt.Core.csproj" />
+    <ProjectReference Include="../../../src/GifBolt.Wpf/GifBolt.Wpf.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../Program.cs" />
+    <Content Include="../../../tests/assets/sample.gif" CopyToOutputDirectory="PreserveNewest" Link="sample.gif" />
+    <Content Include="$(NativeLibDir)/GifBolt.Native.dll" Condition="Exists('$(NativeLibDir)/GifBolt.Native.dll')" CopyToOutputDirectory="PreserveNewest" Link="%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

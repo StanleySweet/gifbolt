@@ -65,6 +65,20 @@ jobs:
         run: dotnet build samples/GifBolt.SampleApp -c Release
       - name: WPF specs
         run: dotnet test tests/GifBolt.Wpf.Specs -c Release -p:NativeLibDir="$env:GITHUB_WORKSPACE/build/src/GifBolt.Native/Release"
+      - name: Benchmark against XamlAnimatedGif
+        shell: pwsh
+        run: |
+          $lib = "$env:GITHUB_WORKSPACE/build/src/GifBolt.Native/Release"
+          dotnet build benchmarks/WpfBench/GifBolt -c Release -p:NativeLibDir="$lib"
+          dotnet build benchmarks/WpfBench/Xag -c Release
+          $rows = @("| library | images | frames/s | CPU | alloc MB/s | peak WS MB | private MB |", "|---|---|---|---|---|---|---|")
+          foreach ($n in 1, 8, 32) {
+            foreach ($v in "GifBolt", "Xag") {
+              $exe = "benchmarks/WpfBench/$v/bin/Release/net472/WpfBench.$v.exe"
+              $rows += (& $exe "benchmarks/WpfBench/$v/bin/Release/net472/sample.gif" $n 10 $v | Select-Object -Last 1)
+            }
+          }
+          $rows | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
 
   avalonia:
     runs-on: ubuntu-latest
