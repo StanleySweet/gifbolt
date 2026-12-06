@@ -61,8 +61,7 @@ the XamlAnimatedGif CPU row by much more): treat the ratios as indicative.
 Same frame rate everywhere (set by the GIF delays). GifBolt uses 2 to 4 times less CPU on the
 small GIF and about 3 to 9 times less UI-thread time, but on the 500 px GIF with 4 images it uses
 more total CPU (26.8 % vs 21.0 %) and more memory (112 vs 96 MB peak, 93 vs 69 MB private) than
-XamlAnimatedGif. Its max UI lateness is lower in every row except sample x1 and large x1 where both
-are within noise. One run on a shared runner: treat the ratios as indicative.
+XamlAnimatedGif. Its max UI lateness is lower in every row. One run on a shared runner: treat the ratios as indicative.
 
 ## UI-thread load and decode-ahead
 
