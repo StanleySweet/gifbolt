@@ -70,3 +70,45 @@ beyond noise. Whole-process CPU did not drop (large, 4 images: 34 and 38 % befor
 the decode work moved to another thread and costs a little extra to hand over, so this helps UI
 smoothness, not total CPU. One run after the change on a noisy shared runner: treat the
 ratios as indicative.
+
+## Frame cache size
+
+Each native decoder keeps a small cache of composed frames at 4 bytes per pixel (XamlAnimatedGif
+keeps 1 byte per pixel palette indices). The default was 5 frames (adaptive: 10 % of the frames,
+at least 5, at most 10) and 10 at the native level. A sequential pass reads each frame a few times
+in a row (delay, then pixels) and never again, so the extra frames were never reused. The default
+is now 2 frames (issue #17); output pixels and run time are unchanged (checked frame by frame
+against a full cache, in `OutOfOrderFrames.feature` and `GifDecoderTests.cpp`).
+
+Where the memory went, measured with the C API on macOS (32 decoders sharing one parsed GIF,
+sequential playback, process footprint after 3 passes; the footprint before the first frame is
+read is 9.5 MB for `sample.gif` and 37 MB for `large.gif`, which is the per-decoder canvas, saved
+canvas and bookkeeping):
+
+| gif | cached frames | 8 decoders | 32 decoders |
+|---|---|---|---|
+| sample.gif (320x176, 13 frames) | 5 (old default) | 15.3 MB | 52.3 MB |
+| sample.gif | 2 (new default) | 10.0 MB | 31.1 MB |
+| large.gif (500x500, 24 frames) | 5 (old default) | 64.3 MB | 227.8 MB |
+| large.gif | 2 (new default) | 42.9 MB | 134.4 MB |
+
+The cache is about 80 % of the per-decoder growth; the rest is the canvas, the saved canvas for
+RestorePrevious and the BGRA conversion buffer. A paletted cache (1 byte per pixel) was not done:
+at 2 frames it would save at most another 0.3 MB per sample.gif decoder.
+
+WPF benchmark, GifBolt rows only, one run before (run 47661391634) and one after (run 47663821512)
+on the GitHub windows runner. The benchmark matrix has no 8 or 32 image run for `large.gif` (it
+runs 1 and 4):
+
+| gif | images | peak WS before | peak WS after | private MB before | private MB after |
+|---|---|---|---|---|---|
+| sample | 1 | 60.2 | 59.7 | 42 | 42 |
+| sample | 8 | 82.4 | 77.2 | 64 | 60 |
+| sample | 32 | 150.1 | 129.1 | 130 | 111 |
+| large | 1 | 75.8 | 71.0 | 56 | 52 |
+| large | 4 | 127.8 | 112.0 | 105 | 94 |
+
+Frames/s, CPU and UI busy did not move beyond noise. The WPF saving is smaller than the native
+numbers suggest because the bitmap, the WPF image and the .NET heap are in the same process and a
+shared CI runner is noisy (one run each, several MB of run-to-run spread): treat these as
+indicative. The remaining gap to XamlAnimatedGif at 32 images was not re-measured in this change.
