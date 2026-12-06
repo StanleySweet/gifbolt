@@ -314,3 +314,29 @@ inside the range of the first run, so read it as a direction.
 First version of the loop (run 47693178257, per-pixel overlap arithmetic): 60.4 (59.9-62.2) % CPU against 26.1 % for
 the native-size row in the same run, so it cost more than it saved. It was rewritten (rows summed first, weights
 computed once per call) before the numbers above.
+
+## D3D9Ex upload: bounded, asynchronous, one reused query (issues #28, #29, #30)
+
+Before, `D3D9ExTexture::Update` created an event query per frame and spun on `GetData` with no yield or
+timeout. Now one query per texture is reused, the wait is bounded (spin, `SwitchToThread`, `Sleep(0)`;
+2 ms for the frame's own upload, 4 ms for a previous unconfirmed one, 100 ms in the constructor), the
+displayed and upload surfaces swap only once the query confirms the upload, and a timeout or device loss
+keeps the old surface displayed. `Flush()` is a real bounded event-query sync.
+
+D3D rows, median (min-max) of 3 runs on the windows-latest runner (a software adapter, so the GPU wait is
+CPU work and a real GPU may behave differently):
+
+| row | run | frames/s | CPU | UI busy | UI late max ms |
+|---|---|---|---|---|---|
+| sample x8 | before (47694937253) | 61.5 | 12.7 % | 3.4 % | 41 |
+| sample x8 | after (47695463945) | 57.7 | 5.2 % | 25.7 % | 102 |
+| sample x8 | after, rerun (47696301046) | 61.6 | 12.7 % | 2.9 % | 45 |
+| large x4 | before (47694937253) | 71.9 | 26.3 % | 22.4 % | 97 |
+| large x4 | after (47695463945) | 65.7 | 14.0 % | 47.8 % | 91 |
+| large x4 | after, rerun (47696301046) | 75.6 | 26.9 % | 15.3 % | 69 |
+
+The first "after" run was worse and the rerun equal or slightly better, so the runner noise between runs
+is larger than the effect. Honest reading: no measurable gain on this runner (the software adapter
+finishes the upload within the first poll, so the old spin was short too). The change is kept for
+correctness and robustness, not speed: no unbounded UI-thread spin, no per-frame query, no swap to an
+unconfirmed surface. The CPU burn the old spin caused on a slow real GPU is not reproducible here.
