@@ -73,11 +73,32 @@ jobs:
           $lib = "$env:GITHUB_WORKSPACE/build/src/GifBolt.Native/Release"
           dotnet build benchmarks/WpfBench/GifBolt -c Release -p:NativeLibDir="$lib"
           dotnet build benchmarks/WpfBench/Xag -c Release
-          $rows = @("| library | images | frames/s | CPU | alloc MB/s | peak WS MB | private MB | UI busy | UI late p95 ms | UI late max ms |", "|---|---|---|---|---|---|---|---|---|---|")
+          # The shared runner is noisy (CPU differs 2 to 4 times between identical runs), so every
+          # configuration runs 3 times for 6 s and the table shows median (min-max) per metric.
+          $repeats = 3
+          $seconds = 6
+          $fmt = @("F1", "F1", "F1", "F1", "F0", "F1", "F0", "F0")   # fps, CPU, alloc, peak WS, private, UI busy, p95, max
+          $unit = @("", " %", "", "", "", " %", "", "")
+          function Aggregate($lines) {
+            $cells = @($lines | Where-Object { $_ -like '|*' } | ForEach-Object { , @(($_ -split '\|' | Select-Object -Skip 1 | ForEach-Object { $_.Trim() })) })
+            $out = @($cells[0][0], $cells[0][1])
+            for ($i = 0; $i -lt 8; $i++) {
+              $v = @($cells | ForEach-Object { [double]::Parse(($_[$i + 2] -replace ' %', ''), [cultureinfo]::InvariantCulture) } | Sort-Object)
+              $med = if ($v.Count % 2) { $v[($v.Count - 1) / 2] } else { ($v[$v.Count / 2 - 1] + $v[$v.Count / 2]) / 2 }
+              $f = $fmt[$i]
+              $out += ("{0} ({1}-{2}){3}" -f $med.ToString($f, [cultureinfo]::InvariantCulture), $v[0].ToString($f, [cultureinfo]::InvariantCulture), $v[-1].ToString($f, [cultureinfo]::InvariantCulture), $unit[$i])
+            }
+            return "| " + ($out -join " | ") + " |"
+          }
+          $rows = @("Median (min-max) of $repeats runs of $seconds s each.", "", "| library | images | frames/s | CPU | alloc MB/s | peak WS MB | private MB | UI busy | UI late p95 ms | UI late max ms |", "|---|---|---|---|---|---|---|---|---|---|")
           foreach ($run in @(@("sample", 1), @("sample", 8), @("sample", 32), @("large", 1), @("large", 4))) {
             foreach ($v in "GifBolt", "Xag") {
               $dir = "benchmarks/WpfBench/$v/bin/Release/net472"
-              $rows += (& "$dir/WpfBench.$v.exe" "$dir/$($run[0]).gif" $run[1] 10 "$v $($run[0])" | Select-Object -Last 1)
+              $lines = @()
+              for ($n = 0; $n -lt $repeats; $n++) {
+                $lines += (& "$dir/WpfBench.$v.exe" "$dir/$($run[0]).gif" $run[1] $seconds "$v $($run[0])" | Select-Object -Last 1)
+              }
+              $rows += Aggregate $lines
             }
           }
           $rows | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append

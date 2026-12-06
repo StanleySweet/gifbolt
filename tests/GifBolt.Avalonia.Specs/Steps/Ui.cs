@@ -13,6 +13,8 @@ namespace GifBolt.Avalonia.Specs
 {
     public sealed class App : Application
     {
+        // A theme is needed: without it a ScrollViewer has no template and cannot scroll.
+        public override void Initialize() => this.Styles.Add(new global::Avalonia.Themes.Simple.SimpleTheme());
     }
 
     public static class Program

@@ -7,9 +7,11 @@
 
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Layout;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using System.Runtime.InteropServices;
 
 namespace GifBolt.Avalonia
@@ -27,6 +29,9 @@ namespace GifBolt.Avalonia
         private WriteableBitmap? _writeableBitmap;
         private DispatcherTimer? _animationTimer;
         private WriteableBitmap? _pendingBitmap;
+        private Window? _window;
+        private bool _attached = true; // an image that was never attached plays, as before
+        private bool _inViewport = true;
 
         /// <summary>
         /// Gets the width of the GIF in pixels.
@@ -81,10 +86,13 @@ namespace GifBolt.Avalonia
                 throw new ArgumentNullException(nameof(path));
             }
 
-            // Pause while hidden or detached, resume when shown again
+            // Pause while hidden, detached, scrolled out of view or in a minimized window; resume when seen again.
+            // All event driven: EffectiveViewportChanged fires after layout when a scroll viewer moves the image.
             this._image.AttachedToVisualTree += this.OnImageAttachedToVisualTree;
             this._image.DetachedFromVisualTree += this.OnImageDetachedFromVisualTree;
             this._image.PropertyChanged += this.OnImagePropertyChanged;
+            this._image.EffectiveViewportChanged += this.OnEffectiveViewportChanged;
+            this.TrackWindow();
 
             this.BeginLoad(path, bytes, onLoaded, onError);
         }
@@ -197,6 +205,12 @@ namespace GifBolt.Avalonia
             }
 
             base.Play();
+            if (!this.IsOnScreen())
+            {
+                // Played by the user (or AutoStart) while out of view: wait for the image to come into view.
+                this.SetVisible(false);
+                return;
+            }
 
             if (this._writeableBitmap != null)
             {
@@ -261,15 +275,70 @@ namespace GifBolt.Avalonia
             }
         }
 
-        private void OnImageAttachedToVisualTree(object? sender, VisualTreeAttachmentEventArgs e) => this.SetVisible(true);
+        private bool IsOnScreen()
+            => this._attached && this._image.IsVisible && this._inViewport && this._window?.WindowState != WindowState.Minimized;
 
-        private void OnImageDetachedFromVisualTree(object? sender, VisualTreeAttachmentEventArgs e) => this.SetVisible(false);
+        private void UpdateVisibility() => this.SetVisible(this.IsOnScreen());
+
+        private void OnImageAttachedToVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
+        {
+            this._attached = true;
+            this.TrackWindow();
+            this.UpdateVisibility();
+        }
+
+        private void OnImageDetachedFromVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
+        {
+            this._attached = false;
+            this.TrackWindow();
+            this.UpdateVisibility();
+        }
 
         private void OnImagePropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
         {
-            if (e.Property.Name == nameof(this._image.IsVisible))
+            if (e.Property == Visual.IsVisibleProperty)
             {
-                this.SetVisible(this._image.IsVisible);
+                this.UpdateVisibility();
+            }
+        }
+
+        // The viewport is the visible part of the screen in the image's own coordinates, clipped by every
+        // scroll viewer above it. Fully clipped means it does not touch the image's rectangle.
+        private void OnEffectiveViewportChanged(object? sender, EffectiveViewportChangedEventArgs e)
+        {
+            var size = this._image.Bounds.Size;
+            var viewport = e.EffectiveViewport;
+            this._inViewport = size.Width <= 0 || size.Height <= 0
+                || (viewport.Right > 0 && viewport.Bottom > 0 && viewport.X < size.Width && viewport.Y < size.Height);
+            this.UpdateVisibility();
+        }
+
+        // A minimized window raises no viewport event, so follow its WindowState.
+        private void TrackWindow()
+        {
+            var window = this._attached ? TopLevel.GetTopLevel(this._image) as Window : null;
+            if (ReferenceEquals(window, this._window))
+            {
+                return;
+            }
+
+            if (this._window != null)
+            {
+                this._window.PropertyChanged -= this.OnWindowPropertyChanged;
+            }
+
+            this._window = window;
+            if (window != null)
+            {
+                window.PropertyChanged += this.OnWindowPropertyChanged;
+            }
+        }
+
+        private void OnWindowPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+        {
+            if (e.Property == Window.WindowStateProperty)
+            {
+                this.UpdateVisibility();
             }
         }
 
@@ -282,6 +351,12 @@ namespace GifBolt.Avalonia
             this._image.AttachedToVisualTree -= this.OnImageAttachedToVisualTree;
             this._image.DetachedFromVisualTree -= this.OnImageDetachedFromVisualTree;
             this._image.PropertyChanged -= this.OnImagePropertyChanged;
+            this._image.EffectiveViewportChanged -= this.OnEffectiveViewportChanged;
+            if (this._window != null)
+            {
+                this._window.PropertyChanged -= this.OnWindowPropertyChanged;
+                this._window = null;
+            }
 
             this._animationTimer?.Stop();
             this._animationTimer = null;

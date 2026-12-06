@@ -5,6 +5,11 @@ XamlAnimatedGif NuGet package (same API), shows N animated images for 10 s and
 prints frames/s, CPU, allocation rate, memory and UI-thread load (see below). CI runs it on every push
 (see the job summary of the `wpf` job).
 
+CI runs every configuration 3 times for 6 s each and the job summary shows the median with the min-max
+range in brackets, for example `61.2 (35.0-84.1) %`. One run on a shared runner is not enough: CPU
+differed 2 to 4 times between identical runs, so read the median, and treat a difference smaller than the
+range as noise. Tables below that were measured with one 10 s run per cell are indicative only.
+
 Run locally on Windows:
 
 ```text
