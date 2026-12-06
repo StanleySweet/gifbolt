@@ -38,6 +38,10 @@ jobs:
       - name: Native tests
         run: ctest --test-dir build -C Release --output-on-failure
 
+      - name: D3D9Ex tests (show skips)
+        if: runner.os == 'Windows'
+        run: build/tests/Release/GifBolt.Tests.exe "[D3D9Ex]" -r compact -s
+
       - name: Gherkin specs
         shell: bash
         run: dotnet test tests/GifBolt.Specs -c Release -p:NativeLibDir="$GITHUB_WORKSPACE/${{ matrix.lib-dir }}"
