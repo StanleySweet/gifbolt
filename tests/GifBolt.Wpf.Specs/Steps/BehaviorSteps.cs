@@ -23,6 +23,7 @@ namespace GifBolt.Wpf.Specs
         private readonly ConcurrentQueue<string> _events = new ConcurrentQueue<string>();
         private Window? _window;
         private Image? _image;
+        private ScrollViewer? _viewer;
         private AnimationErrorKind? _errorKind;
         private int _frameChanges;
         private string? _lastError;
@@ -69,6 +70,34 @@ namespace GifBolt.Wpf.Specs
                 this._window.Show();
             });
         }
+
+        [Given("an image far down in a scroll viewer")]
+        public void ImageInScrollViewer()
+        {
+            Ui.Invoke(() =>
+            {
+                this._image = new Image { Width = 64, Height = 64, Margin = new Thickness(0, 1000, 0, 1000) };
+                this._viewer = new ScrollViewer { Content = this._image, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden };
+                this._window = new Window
+                {
+                    Content = this._viewer,
+                    Left = -10000,
+                    Top = -10000,
+                    Width = 200,
+                    Height = 200,
+                    ShowInTaskbar = false,
+                    ShowActivated = false,
+                };
+                this._window.Show();
+                this._window.UpdateLayout();
+            });
+        }
+
+        [When("I scroll the viewer to the image")]
+        public void ScrollToImage() => Ui.Invoke(() => this._viewer!.ScrollToVerticalOffset(1000));
+
+        [When("I scroll the viewer to the top")]
+        public void ScrollToTop() => Ui.Invoke(() => this._viewer!.ScrollToVerticalOffset(0));
 
         [Given("AutoStart is set to false")]
         public void AutoStartOff() => Ui.Invoke(() => AnimationBehavior.SetAutoStart(this._image!, false));

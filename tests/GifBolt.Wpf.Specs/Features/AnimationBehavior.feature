@@ -80,3 +80,12 @@ Feature: XamlAnimatedGif compatible attached properties
     And the Loaded event is raised
     And I set the animator frame to 1
     Then the current frame index is 1
+
+  Scenario: An image scrolled out of its scroll viewer pauses and resumes when scrolled back
+    Given an image far down in a scroll viewer
+    When I set the source to the sample GIF
+    Then the animation is paused
+    When I scroll the viewer to the image
+    Then the animation is playing
+    When I scroll the viewer to the top
+    Then the animation is paused

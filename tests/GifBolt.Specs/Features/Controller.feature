@@ -165,6 +165,25 @@ Feature: Animation controller base
     And I show the controller
     Then the controller state is "Paused"
 
+  Scenario: Repeated visibility checks while out of view keep one suspension
+    Given a controller with the sample GIF loaded
+    When I play the controller
+    And I hide the controller
+    And I hide the controller
+    Then the controller state is "Suspended"
+    When I show the controller
+    And I show the controller
+    Then the controller state is "Playing"
+    And the controller raised Started 1 time
+
+  Scenario: Stopping a suspended animation is the caller's choice and showing does not resume it
+    Given a controller with the sample GIF loaded
+    When I play the controller
+    And I hide the controller
+    And I stop the controller
+    And I show the controller
+    Then the controller state is "Ready"
+
   Scenario: Disposed is final
     Given a controller with the sample GIF loaded
     When I play the controller

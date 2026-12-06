@@ -6,7 +6,9 @@
 // SPDX-FileCopyrightText: 2026 GifBolt Contributors
 
 using System;
+using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using System.Windows.Threading;
 using XamlAnimatedGif;
 
@@ -23,6 +25,10 @@ namespace GifBolt.Wpf
         private DispatcherTimer? _renderTimer;
         private TimeSpan? _repeatDuration;
         private System.Diagnostics.Stopwatch? _playClock;
+        private DispatcherTimer? _visibilityTimer;
+
+        // How often the on-screen check runs; scrolling out of view is noticed within this delay.
+        private const int VisibilityCheckMs = 250;
 
         /// <summary>
         /// Initializes a new instance of the <see cref="WpfControllerBase"/> class and starts loading.
@@ -38,6 +44,8 @@ namespace GifBolt.Wpf
             this._sourcePath = path;
             this._sourceBytes = bytes;
             image.IsVisibleChanged += this.OnImageVisibilityChanged;
+            image.Loaded += this.OnImageLoaded;
+            image.Unloaded += this.OnImageUnloaded;
             this.BeginLoad(path, bytes, onLoaded, onError);
         }
 
@@ -99,6 +107,7 @@ namespace GifBolt.Wpf
             this.RenderFrame(this.Player.CurrentFrame);
             this.FrameChanged?.Invoke(this.Player.CurrentFrame);
             this.RenderTimer.Start();
+            this.StartVisibilityTimer();
         }
 
         /// <inheritdoc/>
@@ -161,6 +170,10 @@ namespace GifBolt.Wpf
             // State first so queued callbacks and ticks do nothing.
             this.MarkDisposed();
             this.Image.IsVisibleChanged -= this.OnImageVisibilityChanged;
+            this.Image.Loaded -= this.OnImageLoaded;
+            this.Image.Unloaded -= this.OnImageUnloaded;
+            this._visibilityTimer?.Stop();
+            this._visibilityTimer = null;
             this._renderTimer?.Stop();
             this._renderTimer = null;
             this.Player?.Stop();
@@ -219,6 +232,99 @@ namespace GifBolt.Wpf
             }
         }
 
+        private void StartVisibilityTimer()
+        {
+            if (this._visibilityTimer == null)
+            {
+                this._visibilityTimer = new DispatcherTimer(DispatcherPriority.Background)
+                {
+                    Interval = TimeSpan.FromMilliseconds(VisibilityCheckMs),
+                };
+                this._visibilityTimer.Tick += this.OnVisibilityTick;
+            }
+
+            this._visibilityTimer.Start();
+        }
+
+        // Runs only while playing or suspended; a user pause or stop ends it, Play restarts it.
+        private void OnVisibilityTick(object? sender, EventArgs e)
+        {
+            if (this.IsDisposed || this.AnimationContext == System.IntPtr.Zero)
+            {
+                return;
+            }
+
+            if (this.State != ControllerState.Playing && this.State != ControllerState.Suspended)
+            {
+                this._visibilityTimer?.Stop();
+                return;
+            }
+
+            this.SetVisible(this.IsOnScreen());
+        }
+
+        private void OnImageLoaded(object sender, RoutedEventArgs e)
+        {
+            if (!this.IsDisposed && this.AnimationContext != System.IntPtr.Zero)
+            {
+                this.SetVisible(this.IsOnScreen());
+            }
+        }
+
+        private void OnImageUnloaded(object sender, RoutedEventArgs e)
+        {
+            if (!this.IsDisposed && this.AnimationContext != System.IntPtr.Zero)
+            {
+                this.SetVisible(false);
+            }
+        }
+
+        /// <summary>
+        /// Whether the image can be seen: loaded, visible, its window not minimized and its bounds
+        /// overlapping every scroll viewer above it. Costs one transform per scroll viewer.
+        /// </summary>
+        private bool IsOnScreen()
+        {
+            var image = this.Image;
+            if (!image.IsLoaded || !image.IsVisible)
+            {
+                return false;
+            }
+
+            if (Window.GetWindow(image)?.WindowState == WindowState.Minimized)
+            {
+                return false;
+            }
+
+            var size = image.RenderSize;
+            if (size.Width <= 0 || size.Height <= 0)
+            {
+                return true;
+            }
+
+            for (var parent = VisualTreeHelper.GetParent(image); parent != null; parent = VisualTreeHelper.GetParent(parent))
+            {
+                if (parent is ScrollViewer viewer)
+                {
+                    try
+                    {
+                        var bounds = image.TransformToAncestor(viewer).TransformBounds(new Rect(size));
+                        if (!bounds.IntersectsWith(new Rect(viewer.RenderSize)))
+                        {
+                            return false;
+                        }
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        // Not connected right now; the Loaded and Unloaded events cover that.
+                        return true;
+                    }
+                }
+            }
+
+            return true;
+        }
+
         private void OnImageVisibilityChanged(object sender, System.Windows.DependencyPropertyChangedEventArgs e)
         {
             if (this.IsDisposed || this.AnimationContext == System.IntPtr.Zero)
@@ -226,7 +332,7 @@ namespace GifBolt.Wpf
                 return;
             }
 
-            this.SetVisible(this.Image.IsVisible);
+            this.SetVisible(this.IsOnScreen());
         }
     }
 }
