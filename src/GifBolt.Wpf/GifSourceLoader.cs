@@ -17,6 +17,10 @@ namespace GifBolt.Wpf
     /// </summary>
     internal static class GifSourceLoader
     {
+        private const long MaxDownloadBytes = 50L * 1024 * 1024;
+
+        private static readonly HttpClient Http = new HttpClient();
+
         /// <summary>Gets or sets the folder where downloaded GIFs are cached; null disables the cache.</summary>
         internal static string? DownloadCacheLocation { get; set; }
 
@@ -89,16 +93,24 @@ namespace GifBolt.Wpf
                 cacheFile = Path.Combine(DownloadCacheLocation, Hash(uri) + ".gif");
                 if (File.Exists(cacheFile))
                 {
-                    progress?.Report(100);
-                    return File.ReadAllBytes(cacheFile);
+                    byte[] cached = File.ReadAllBytes(cacheFile);
+                    if (IsGif(cached))
+                    {
+                        progress?.Report(100);
+                        return cached;
+                    }
                 }
             }
 
-            using (var client = new HttpClient())
-            using (var response = await client.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(true))
+            using (var response = await Http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(true))
             {
                 response.EnsureSuccessStatusCode();
                 long? total = response.Content.Headers.ContentLength;
+                if (total > MaxDownloadBytes)
+                {
+                    throw new InvalidDataException("GIF is larger than " + MaxDownloadBytes + " bytes: " + uri);
+                }
+
                 using (var source = await response.Content.ReadAsStreamAsync().ConfigureAwait(true))
                 using (var memory = new MemoryStream())
                 {
@@ -107,6 +119,11 @@ namespace GifBolt.Wpf
                     while ((read = await source.ReadAsync(buffer, 0, buffer.Length).ConfigureAwait(true)) > 0)
                     {
                         memory.Write(buffer, 0, read);
+                        if (memory.Length > MaxDownloadBytes)
+                        {
+                            throw new InvalidDataException("GIF is larger than " + MaxDownloadBytes + " bytes: " + uri);
+                        }
+
                         if (total > 0)
                         {
                             progress?.Report((int)(memory.Length * 100 / total.Value));
@@ -115,12 +132,41 @@ namespace GifBolt.Wpf
 
                     progress?.Report(100);
                     byte[] bytes = memory.ToArray();
-                    if (cacheFile != null)
+                    if (cacheFile != null && IsGif(bytes))
                     {
-                        File.WriteAllBytes(cacheFile, bytes);
+                        WriteCache(cacheFile, bytes);
                     }
 
                     return bytes;
+                }
+            }
+        }
+
+        // Write to a temp name and move it in: concurrent loads of one URL, or a reader, never see a partial file.
+        private static void WriteCache(string cacheFile, byte[] bytes)
+        {
+            string temp = cacheFile + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                File.WriteAllBytes(temp, bytes);
+                if (File.Exists(cacheFile))
+                {
+                    File.Delete(temp);
+                }
+                else
+                {
+                    File.Move(temp, cacheFile);
+                }
+            }
+            catch (IOException)
+            {
+                // The cache is an optimization; another load may have won the race.
+                try
+                {
+                    File.Delete(temp);
+                }
+                catch (IOException)
+                {
                 }
             }
         }

@@ -301,6 +301,22 @@ namespace GifBolt
         }
 
         /// <summary>
+        /// Gets how long the render timer can sleep: the time left until the current frame is due, never
+        /// below <see cref="GifPlayer.MinRenderIntervalMs"/>. Slow GIFs then wake the UI far less often than at 60 Hz.
+        /// </summary>
+        /// <returns>The timer interval in milliseconds.</returns>
+        protected int NextTickDelayMs()
+        {
+            int delay = this.Player?.GetFrameDelayMs(this.Player.CurrentFrame) ?? 0;
+            if (delay <= 0)
+            {
+                delay = GifPlayer.DefaultMinFrameDelayMs;
+            }
+
+            return Math.Max(GifPlayer.MinRenderIntervalMs, delay - (int)this._frameClock.ElapsedMilliseconds);
+        }
+
+        /// <summary>
         /// Restarts the frame clock after a frame was shown and counts it for FPS reporting.
         /// </summary>
         /// <param name="frame">The frame that was shown.</param>

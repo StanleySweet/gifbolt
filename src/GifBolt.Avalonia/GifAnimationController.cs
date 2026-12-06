@@ -267,6 +267,10 @@ namespace GifBolt.Avalonia
             }
 
             this.RunTick(this.RenderFrame, fps => AnimationBehavior.SetFpsText(this._image, fps));
+            if (this._animationTimer != null)
+            {
+                this._animationTimer.Interval = TimeSpan.FromMilliseconds(this.NextTickDelayMs());
+            }
         }
 
         private void OnImageAttachedToVisualTree(object? sender, VisualTreeAttachmentEventArgs e) => this.ResumeIfHidden();

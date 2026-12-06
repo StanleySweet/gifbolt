@@ -319,14 +319,6 @@ namespace GifBolt.Internal
                         _hModule = result;
                         loaded = true;
 
-                        // The [DllImport("GifBolt.Native")] declarations probe by name: make the
-                        // directory we found the library in part of that search.
-                        string? dir = System.IO.Path.GetDirectoryName(dllPath);
-                        if (!string.IsNullOrEmpty(dir))
-                        {
-                            SetDllDirectory(dir);
-                        }
-
                         break;
                     }
                     else
@@ -358,9 +350,6 @@ namespace GifBolt.Internal
         // Kernel32 functions for Windows-only manual DLL loading
         [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
         private static extern IntPtr LoadLibrary(string dllToLoad);
-
-        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-        private static extern bool SetDllDirectory(string path);
 
 
 

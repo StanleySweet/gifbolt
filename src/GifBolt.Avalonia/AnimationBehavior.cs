@@ -518,6 +518,7 @@ namespace GifBolt.Avalonia
                 ex => System.Diagnostics.Debug.WriteLine($"[GifBolt] Error loading GIF '{description}': {ex.Message}"));
 
             SetAnimationController(image, controller);
+            image.Unloaded -= OnImageUnloaded;
             image.Unloaded += OnImageUnloaded;
         }
 

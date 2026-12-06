@@ -223,6 +223,12 @@ namespace GifBolt.Wpf
                         return;
                     }
 
+                    if (Stale())
+                    {
+                        player.Dispose();
+                        return;
+                    }
+
                     this.Player = player;
                     this.PrepareInBackground();
 
@@ -287,6 +293,10 @@ namespace GifBolt.Wpf
                     this.FrameChanged?.Invoke(frame);
                 },
                 fps => AnimationBehavior.SetFpsText(this.Image, fps));
+            if (this._renderTimer != null)
+            {
+                this._renderTimer.Interval = TimeSpan.FromMilliseconds(this.NextTickDelayMs());
+            }
         }
 
         private void OnImageVisibilityChanged(object sender, System.Windows.DependencyPropertyChangedEventArgs e)
