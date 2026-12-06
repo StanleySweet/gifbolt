@@ -96,7 +96,7 @@ public sealed class GifPlayer : IDisposable
             // Update prefetch thread about current playback position
             if (this._decoder != null && this.EnablePrefetching)
             {
-                Native.gb_decoder_set_current_frame(this._decoder.DangerousGetHandle(), value);
+                Native.gb_decoder_set_current_frame(this._decoder, value);
             }
         }
     }
@@ -120,7 +120,7 @@ public sealed class GifPlayer : IDisposable
                 return false;
             }
 
-            return Native.gb_decoder_has_transparency(this._decoder.DangerousGetHandle()) != 0;
+            return Native.gb_decoder_has_transparency(this._decoder) != 0;
         }
     }
 
@@ -202,7 +202,7 @@ public sealed class GifPlayer : IDisposable
         }
 
         return this.LoadDecoder(
-            handle => Native.gb_decoder_load_from_path(handle.DangerousGetHandle(), path) != 0,
+            handle => Native.gb_decoder_load_from_path(handle, path) != 0,
             $"path:{path}");
     }
 
@@ -275,7 +275,7 @@ public sealed class GifPlayer : IDisposable
         IntPtr buffer;
         int byteCount;
         int result = Native.gb_decoder_get_frame_pixels_rgba32_buffer(
-            this._decoder.DangerousGetHandle(), frameIndex, out buffer, out byteCount);
+            this._decoder, frameIndex, out buffer, out byteCount);
 
         if (result == 0 || buffer == IntPtr.Zero || byteCount <= 0)
         {
@@ -302,7 +302,7 @@ public sealed class GifPlayer : IDisposable
         IntPtr buffer;
         int byteCount;
         int result = Native.gb_decoder_get_frame_pixels_bgra32_premultiplied_buffer(
-            this._decoder.DangerousGetHandle(), frameIndex, out buffer, out byteCount);
+            this._decoder, frameIndex, out buffer, out byteCount);
 
         if (result == 0 || buffer == IntPtr.Zero || byteCount <= 0)
         {
@@ -338,7 +338,7 @@ public sealed class GifPlayer : IDisposable
         IntPtr buffer;
         int byteCount;
         int result = Native.gb_decoder_get_frame_pixels_bgra32_premultiplied_scaled_buffer(
-            this._decoder.DangerousGetHandle(), frameIndex, targetWidth, targetHeight,
+            this._decoder, frameIndex, targetWidth, targetHeight,
             out buffer, out outWidth, out outHeight, out byteCount, (int)filter);
 
         if (result == 0 || buffer == IntPtr.Zero || byteCount <= 0)
@@ -361,19 +361,19 @@ public sealed class GifPlayer : IDisposable
             return 0;
         }
 
-        return Native.gb_decoder_get_frame_delay_ms(this._decoder.DangerousGetHandle(), frameIndex);
+        return Native.gb_decoder_get_frame_delay_ms(this._decoder, frameIndex);
     }
 
     /// <summary>Gets or sets the minimum frame delay (in ms) for GIF playback.</summary>
     /// <remarks>Default is 10 ms. Used to enforce a lower bound on frame delays during playback. Cached from metadata after loading.</remarks>
     public int MinFrameDelayMs
     {
-        get => this._decoder != null ? Native.gb_decoder_get_min_frame_delay_ms(this._decoder.DangerousGetHandle()) : 0;
+        get => this._decoder != null ? Native.gb_decoder_get_min_frame_delay_ms(this._decoder) : 0;
         set
         {
             if (this._decoder != null)
             {
-                Native.gb_decoder_set_min_frame_delay_ms(this._decoder.DangerousGetHandle(), value);
+                Native.gb_decoder_set_min_frame_delay_ms(this._decoder, value);
             }
         }
     }
@@ -382,12 +382,12 @@ public sealed class GifPlayer : IDisposable
     /// <remarks>Cached from metadata after loading. Default is 10 frames. Larger values improve playback smoothness but consume more memory.</remarks>
     public uint MaxCachedFramesCount
     {
-        get => this._decoder != null ? Native.gb_decoder_get_max_cached_frames(this._decoder.DangerousGetHandle()) : 0;
+        get => this._decoder != null ? Native.gb_decoder_get_max_cached_frames(this._decoder) : 0;
         set
         {
             if (this._decoder != null && value > 0)
             {
-                Native.gb_decoder_set_max_cached_frames(this._decoder.DangerousGetHandle(), value);
+                Native.gb_decoder_set_max_cached_frames(this._decoder, value);
             }
         }
     }
@@ -403,7 +403,7 @@ public sealed class GifPlayer : IDisposable
     {
         if (this._decoder != null)
         {
-            Native.gb_decoder_reset_canvas(this._decoder.DangerousGetHandle());
+            Native.gb_decoder_reset_canvas(this._decoder);
         }
     }
 
@@ -416,7 +416,7 @@ public sealed class GifPlayer : IDisposable
             return -1;
         }
 
-        return Native.gb_decoder_get_backend(this._decoder.DangerousGetHandle());
+        return Native.gb_decoder_get_backend(this._decoder);
     }
 
     /// <summary>Gets the native GPU texture pointer for zero-copy rendering.</summary>
@@ -433,7 +433,7 @@ public sealed class GifPlayer : IDisposable
             return IntPtr.Zero;
         }
 
-        return Native.gb_decoder_get_native_texture_ptr(this._decoder.DangerousGetHandle(), frameIndex);
+        return Native.gb_decoder_get_native_texture_ptr(this._decoder, frameIndex);
     }
     /// <summary>Updates the GPU texture with the pixel data for the specified frame (for GPU-accelerated rendering).</summary>
     /// <param name="frameIndex">The frame index to render to the GPU texture.</param>
@@ -460,7 +460,7 @@ public sealed class GifPlayer : IDisposable
 
         // Call the native update function to sync GPU texture with frame data
         // This is critical for GPU-accelerated rendering on D3D backends
-        int result = Native.gb_decoder_update_gpu_texture(this._decoder.DangerousGetHandle(), wrappedFrameIndex);
+        int result = Native.gb_decoder_update_gpu_texture(this._decoder, wrappedFrameIndex);
         return result != 0;
     }
 
@@ -476,7 +476,7 @@ public sealed class GifPlayer : IDisposable
         }
 
         // C++ handles frame advancement and wrapping internally
-        int result = Native.gb_decoder_advance_and_update_gpu_texture(this._decoder.DangerousGetHandle());
+        int result = Native.gb_decoder_advance_and_update_gpu_texture(this._decoder);
         return result != 0;
     }
 
@@ -491,7 +491,7 @@ public sealed class GifPlayer : IDisposable
             return IntPtr.Zero;
         }
 
-        return Native.gb_decoder_get_current_gpu_texture_ptr(this._decoder.DangerousGetHandle());
+        return Native.gb_decoder_get_current_gpu_texture_ptr(this._decoder);
     }
 
     /// <summary>
@@ -629,7 +629,7 @@ public sealed class GifPlayer : IDisposable
         if (this._decoder != null)
         {
             // Stop prefetch thread before disposing
-            Native.gb_decoder_stop_prefetching(this._decoder.DangerousGetHandle());
+            Native.gb_decoder_stop_prefetching(this._decoder);
             this._decoder.Dispose();
             this._decoder = null;
         }
@@ -688,7 +688,7 @@ public sealed class GifPlayer : IDisposable
         else
         {
             // Update dimensions for existing decoder (use consolidated query for efficiency)
-            var metadata = Native.gb_decoder_get_metadata(this._decoder.DangerousGetHandle());
+            var metadata = Native.gb_decoder_get_metadata(this._decoder);
             this.Width = metadata.Width;
             this.Height = metadata.Height;
             this.FrameCount = metadata.FrameCount;
@@ -706,7 +706,7 @@ public sealed class GifPlayer : IDisposable
         try
         {
             int ok = Native.gb_decoder_load_from_memory(
-                handle.DangerousGetHandle(),
+                handle,
                 pinned.AddrOfPinnedObject(),
                 data.Length);
             return ok != 0;
@@ -731,7 +731,7 @@ public sealed class GifPlayer : IDisposable
             this.FrameCount, this.CachePercentage, this.MinCachedFrames, this.MaxCachedFrames);
         if (size > 0)
         {
-            Native.gb_decoder_set_max_cached_frames(this._decoder.DangerousGetHandle(), size);
+            Native.gb_decoder_set_max_cached_frames(this._decoder, size);
         }
     }
 
@@ -740,7 +740,7 @@ public sealed class GifPlayer : IDisposable
         this._decoder = handle;
 
         // Get all metadata in a single P/Invoke call for efficiency
-        var metadata = Native.gb_decoder_get_metadata(this._decoder.DangerousGetHandle());
+        var metadata = Native.gb_decoder_get_metadata(this._decoder);
         this.Width = metadata.Width;
         this.Height = metadata.Height;
         this.FrameCount = metadata.FrameCount;
@@ -750,7 +750,7 @@ public sealed class GifPlayer : IDisposable
 
         if (this.EnablePrefetching)
         {
-            Native.gb_decoder_start_prefetching(this._decoder.DangerousGetHandle(), 0);
+            Native.gb_decoder_start_prefetching(this._decoder, 0);
         }
     }
 }

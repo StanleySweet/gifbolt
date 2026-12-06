@@ -141,70 +141,16 @@ namespace GifBolt
 namespace GifBolt.Internal
 {
     /// <summary>
-    /// Manual P/Invoke for GifBolt.Native using LoadLibrary + GetProcAddress.
+    /// P/Invoke declarations for GifBolt.Native. The library is located by a custom search (see below) before first use.
     /// Provides managed access to native decoder functions without delay-load dependencies.
     /// </summary>
     internal static class Native
     {
-        private static IntPtr _hModule = IntPtr.Zero;
-        private static GbDecoderCreateDelegate? _gbDecoderCreate;
-        private static GbDecoderCreateWithBackendDelegate? _gbDecoderCreateWithBackend;
-        private static GbDecoderDestroyDelegate? _gbDecoderDestroy;
-        private static GbDecoderLoadFromPathDelegate? _gbDecoderLoadFromPath;
-        private static GbDecoderLoadFromMemoryDelegate? _gbDecoderLoadFromMemory;
-        private static GbDecoderGetFrameCountDelegate? _gbDecoderGetFrameCount;
-        private static GbDecoderGetWidthDelegate? _gbDecoderGetWidth;
-        private static GbDecoderGetHeightDelegate? _gbDecoderGetHeight;
-        private static GbDecoderGetLoopCountDelegate? _gbDecoderGetLoopCount;
-        private static GbDecoderGetFrameDelayMsDelegate? _gbDecoderGetFrameDelayMs;
-        private static GbDecoderGetFramePixelsRgba32Delegate? _gbDecoderGetFramePixelsRgba32;
-        private static GbDecoderGetFramePixelsBgra32PremultipliedDelegate? _gbDecoderGetFramePixelsBgra32Premultiplied;
-        private static GbDecoderGetBackgroundColorDelegate? _gbDecoderGetBackgroundColor;
-        private static GbDecoderHasTransparencyDelegate? _gbDecoderHasTransparency;
-        private static GbDecoderSetMinFrameDelayMsDelegate? _gbDecoderSetMinFrameDelayMs;
-        private static GbDecoderGetMinFrameDelayMsDelegate? _gbDecoderGetMinFrameDelayMs;
-        private static GbDecoderSetMaxCachedFramesDelegate? _gbDecoderSetMaxCachedFrames;
-        private static GbDecoderGetMaxCachedFramesDelegate? _gbDecoderGetMaxCachedFrames;
-        private static GbDecoderGetFramePixelsBgra32PremultipliedScaledDelegate? _gbDecoderGetFramePixelsBgra32PremultipliedScaled;
-        private static GbDecoderGetFramePixelsRgba32BufferDelegate? _gbDecoderGetFramePixelsRgba32Buffer;
-        private static GbDecoderGetFramePixelsBgra32PremultipliedBufferDelegate? _gbDecoderGetFramePixelsBgra32PremultipliedBuffer;
-        private static GbDecoderGetFramePixelsBgra32PremultipliedScaledBufferDelegate? _gbDecoderGetFramePixelsBgra32PremultipliedScaledBuffer;
-        private static GbPixelBufferGetDataDelegate? _gbPixelBufferGetData;
-        private static GbPixelBufferGetSizeDelegate? _gbPixelBufferGetSize;
-        private static GbPixelBufferAddRefDelegate? _gbPixelBufferAddRef;
-        private static GbPixelBufferReleaseDelegate? _gbPixelBufferRelease;
-        private static GbVersionGetMajorDelegate? _gbVersionGetMajor;
-        private static GbVersionGetMinorDelegate? _gbVersionGetMinor;
-        private static GbVersionGetPatchDelegate? _gbVersionGetPatch;
-        private static GbVersionGetStringDelegate? _gbVersionGetString;
-        private static GbVersionGetIntDelegate? _gbVersionGetInt;
-        private static GbVersionCheckDelegate? _gbVersionCheck;
-        private static GbVersionGetInfoDelegate? _gbVersionGetInfo;
-        private static GbDecoderGetMetadataDelegate? _gbDecoderGetMetadata;
-        private static GbDecoderStartPrefetchingDelegate? _gbDecoderStartPrefetching;
-        private static GbDecoderStopPrefetchingDelegate? _gbDecoderStopPrefetching;
-        private static GbDecoderSetCurrentFrameDelegate? _gbDecoderSetCurrentFrame;
-        private static GbDecoderResetCanvasDelegate? _gbDecoderResetCanvas;
-        private static GbDecoderGetBackendDelegate? _gbDecoderGetBackend;
-        private static GbDecoderGetNativeTexturePtrDelegate? _gbDecoderGetNativeTexturePtr;
-        private static GbDecoderUpdateGpuTextureDelegate? _gbDecoderUpdateGpuTexture;
-        private static GbDecoderAdvanceAndUpdateGpuTextureDelegate? _gbDecoderAdvanceAndUpdateGpuTexture;
-        private static GbDecoderGetCurrentGpuTexturePtrDelegate? _gbDecoderGetCurrentGpuTexturePtr;
-        private static GbDecoderGetLastErrorDelegate? _gbDecoderGetLastError;
-        private static GbDecoderAdvanceFrameTimedDelegate? _gbDecoderAdvanceFrameTimed;
-        private static GbDecoderComputeRepeatCountDelegate? _gbDecoderComputeRepeatCount;
-        private static GbDecoderCalculateAdaptiveCacheSizeDelegate? _gbDecoderCalculateAdaptiveCacheSize;
-        private static GbAnimationContextCreateDelegate? _gbAnimationContextCreate;
-        private static GbAnimationContextDestroyDelegate? _gbAnimationContextDestroy;
-        private static GbAnimationContextGetStateDelegate? _gbAnimationContextGetState;
-        private static GbAnimationContextSetPlayingDelegate? _gbAnimationContextSetPlaying;
-        private static GbAnimationContextAdvanceDelegate? _gbAnimationContextAdvance;
-        private static GbAnimationContextSetRepeatCountDelegate? _gbAnimationContextSetRepeatCount;
-        private static GbAnimationContextGetRepeatCountDelegate? _gbAnimationContextGetRepeatCount;
-        private static GbAnimationContextGetCurrentFrameDelegate? _gbAnimationContextGetCurrentFrame;
-        private static GbAnimationContextSetCurrentFrameDelegate? _gbAnimationContextSetCurrentFrame;
+        private const string LibraryName = "GifBolt.Native";
 
-        // Static constructor to load DLL and resolve function pointers
+        private static IntPtr _hModule = IntPtr.Zero;
+
+        // The static constructor loads the library before the first P/Invoke below runs.
         static Native()
         {
 #if NET6_0_OR_GREATER
@@ -214,202 +160,7 @@ namespace GifBolt.Internal
             // Windows-only loader for .NET Standard 2.0
             LoadLibraryWindows();
 #endif
-
-            // Resolve all function pointers
-            _gbDecoderCreate = GetDelegate<GbDecoderCreateDelegate>("gb_decoder_create");
-            _gbDecoderCreateWithBackend = GetDelegate<GbDecoderCreateWithBackendDelegate>("gb_decoder_create_with_backend");
-            _gbDecoderDestroy = GetDelegate<GbDecoderDestroyDelegate>("gb_decoder_destroy");
-            _gbDecoderLoadFromPath = GetDelegate<GbDecoderLoadFromPathDelegate>("gb_decoder_load_from_path");
-            _gbDecoderLoadFromMemory = GetDelegate<GbDecoderLoadFromMemoryDelegate>("gb_decoder_load_from_memory");
-            _gbDecoderGetFrameCount = GetDelegate<GbDecoderGetFrameCountDelegate>("gb_decoder_get_frame_count");
-            _gbDecoderGetWidth = GetDelegate<GbDecoderGetWidthDelegate>("gb_decoder_get_width");
-            _gbDecoderGetHeight = GetDelegate<GbDecoderGetHeightDelegate>("gb_decoder_get_height");
-            _gbDecoderGetLoopCount = GetDelegate<GbDecoderGetLoopCountDelegate>("gb_decoder_get_loop_count");
-            _gbDecoderGetMetadata = GetDelegate<GbDecoderGetMetadataDelegate>("gb_decoder_get_metadata");
-            _gbDecoderGetFrameDelayMs = GetDelegate<GbDecoderGetFrameDelayMsDelegate>("gb_decoder_get_frame_delay_ms");
-            _gbDecoderGetFramePixelsRgba32 = GetDelegate<GbDecoderGetFramePixelsRgba32Delegate>("gb_decoder_get_frame_pixels_rgba32");
-            _gbDecoderGetFramePixelsBgra32Premultiplied = GetDelegate<GbDecoderGetFramePixelsBgra32PremultipliedDelegate>("gb_decoder_get_frame_pixels_bgra32_premultiplied");
-            _gbDecoderGetBackgroundColor = GetDelegate<GbDecoderGetBackgroundColorDelegate>("gb_decoder_get_background_color");
-            _gbDecoderHasTransparency = GetDelegate<GbDecoderHasTransparencyDelegate>("gb_decoder_has_transparency");
-            _gbDecoderSetMinFrameDelayMs = GetDelegate<GbDecoderSetMinFrameDelayMsDelegate>("gb_decoder_set_min_frame_delay_ms");
-            _gbDecoderGetMinFrameDelayMs = GetDelegate<GbDecoderGetMinFrameDelayMsDelegate>("gb_decoder_get_min_frame_delay_ms");
-            _gbDecoderSetMaxCachedFrames = GetDelegate<GbDecoderSetMaxCachedFramesDelegate>("gb_decoder_set_max_cached_frames");
-            _gbDecoderGetMaxCachedFrames = GetDelegate<GbDecoderGetMaxCachedFramesDelegate>("gb_decoder_get_max_cached_frames");
-            _gbDecoderGetFramePixelsBgra32PremultipliedScaled = GetDelegate<GbDecoderGetFramePixelsBgra32PremultipliedScaledDelegate>("gb_decoder_get_frame_pixels_bgra32_premultiplied_scaled");
-            _gbDecoderGetFramePixelsRgba32Buffer = GetDelegate<GbDecoderGetFramePixelsRgba32BufferDelegate>("gb_decoder_get_frame_pixels_rgba32_buffer");
-            _gbDecoderGetFramePixelsBgra32PremultipliedBuffer = GetDelegate<GbDecoderGetFramePixelsBgra32PremultipliedBufferDelegate>("gb_decoder_get_frame_pixels_bgra32_premultiplied_buffer");
-            _gbDecoderGetFramePixelsBgra32PremultipliedScaledBuffer = GetDelegate<GbDecoderGetFramePixelsBgra32PremultipliedScaledBufferDelegate>("gb_decoder_get_frame_pixels_bgra32_premultiplied_scaled_buffer");
-            _gbPixelBufferGetData = GetDelegate<GbPixelBufferGetDataDelegate>("gb_pixel_buffer_get_data");
-            _gbPixelBufferGetSize = GetDelegate<GbPixelBufferGetSizeDelegate>("gb_pixel_buffer_get_size");
-            _gbPixelBufferAddRef = GetDelegate<GbPixelBufferAddRefDelegate>("gb_pixel_buffer_add_ref");
-            _gbPixelBufferRelease = GetDelegate<GbPixelBufferReleaseDelegate>("gb_pixel_buffer_release");
-            _gbVersionGetMajor = GetDelegate<GbVersionGetMajorDelegate>("gb_version_get_major");
-            _gbVersionGetMinor = GetDelegate<GbVersionGetMinorDelegate>("gb_version_get_minor");
-            _gbVersionGetPatch = GetDelegate<GbVersionGetPatchDelegate>("gb_version_get_patch");
-            _gbVersionGetString = GetDelegate<GbVersionGetStringDelegate>("gb_version_get_string");
-            _gbVersionGetInt = GetDelegate<GbVersionGetIntDelegate>("gb_version_get_int");
-            _gbVersionCheck = GetDelegate<GbVersionCheckDelegate>("gb_version_check");
-            _gbVersionGetInfo = GetDelegate<GbVersionGetInfoDelegate>("gb_version_get_info");
-            _gbDecoderStartPrefetching = GetDelegate<GbDecoderStartPrefetchingDelegate>("gb_decoder_start_prefetching");
-            _gbDecoderStopPrefetching = GetDelegate<GbDecoderStopPrefetchingDelegate>("gb_decoder_stop_prefetching");
-            _gbDecoderSetCurrentFrame = GetDelegate<GbDecoderSetCurrentFrameDelegate>("gb_decoder_set_current_frame");
-            _gbDecoderResetCanvas = GetDelegate<GbDecoderResetCanvasDelegate>("gb_decoder_reset_canvas");
-            _gbDecoderGetBackend = GetDelegate<GbDecoderGetBackendDelegate>("gb_decoder_get_backend");
-            _gbDecoderGetNativeTexturePtr = GetDelegate<GbDecoderGetNativeTexturePtrDelegate>("gb_decoder_get_native_texture_ptr");
-            _gbDecoderUpdateGpuTexture = GetDelegate<GbDecoderUpdateGpuTextureDelegate>("gb_decoder_update_gpu_texture");
-            _gbDecoderAdvanceAndUpdateGpuTexture = GetDelegate<GbDecoderAdvanceAndUpdateGpuTextureDelegate>("gb_decoder_advance_and_update_gpu_texture");
-            _gbDecoderGetCurrentGpuTexturePtr = GetDelegate<GbDecoderGetCurrentGpuTexturePtrDelegate>("gb_decoder_get_current_gpu_texture_ptr");
-            _gbDecoderGetLastError = GetDelegate<GbDecoderGetLastErrorDelegate>("gb_decoder_get_last_error");
-            _gbDecoderAdvanceFrameTimed = GetDelegate<GbDecoderAdvanceFrameTimedDelegate>("gb_decoder_advance_frame_timed");
-            _gbDecoderComputeRepeatCount = GetDelegate<GbDecoderComputeRepeatCountDelegate>("gb_decoder_compute_repeat_count");
-            _gbDecoderCalculateAdaptiveCacheSize = GetDelegate<GbDecoderCalculateAdaptiveCacheSizeDelegate>("gb_decoder_calculate_adaptive_cache_size");
-            _gbAnimationContextCreate = GetDelegate<GbAnimationContextCreateDelegate>("gb_animation_context_create");
-            _gbAnimationContextDestroy = GetDelegate<GbAnimationContextDestroyDelegate>("gb_animation_context_destroy");
-            _gbAnimationContextGetState = GetDelegate<GbAnimationContextGetStateDelegate>("gb_animation_context_get_state");
-            _gbAnimationContextSetPlaying = GetDelegate<GbAnimationContextSetPlayingDelegate>("gb_animation_context_set_playing");
-            _gbAnimationContextAdvance = GetDelegate<GbAnimationContextAdvanceDelegate>("gb_animation_context_advance");
-            _gbAnimationContextSetRepeatCount = GetDelegate<GbAnimationContextSetRepeatCountDelegate>("gb_animation_context_set_repeat_count");
-            _gbAnimationContextGetRepeatCount = GetDelegate<GbAnimationContextGetRepeatCountDelegate>("gb_animation_context_get_repeat_count");
-            _gbAnimationContextGetCurrentFrame = GetDelegate<GbAnimationContextGetCurrentFrameDelegate>("gb_animation_context_get_current_frame");
-            _gbAnimationContextSetCurrentFrame = GetDelegate<GbAnimationContextSetCurrentFrameDelegate>("gb_animation_context_set_current_frame");
-            _gbVersionGetMajor?.Invoke();
-
         }
-
-        // Delegate definitions matching native function signatures
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate IntPtr GbDecoderCreateDelegate();
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate IntPtr GbDecoderCreateWithBackendDelegate(int backend);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate void GbDecoderDestroyDelegate(IntPtr decoder);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
-        private delegate int GbDecoderLoadFromPathDelegate(IntPtr decoder, string path);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate int GbDecoderLoadFromMemoryDelegate(IntPtr decoder, IntPtr buffer, int length);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate int GbDecoderGetFrameCountDelegate(IntPtr decoder);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate int GbDecoderGetWidthDelegate(IntPtr decoder);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate int GbDecoderGetHeightDelegate(IntPtr decoder);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate int GbDecoderGetLoopCountDelegate(IntPtr decoder);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate int GbDecoderGetFrameDelayMsDelegate(IntPtr decoder, int index);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate IntPtr GbDecoderGetFramePixelsRgba32Delegate(IntPtr decoder, int index, out int byteCount);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate IntPtr GbDecoderGetFramePixelsBgra32PremultipliedDelegate(IntPtr decoder, int index, out int byteCount);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate uint GbDecoderGetBackgroundColorDelegate(IntPtr decoder);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate int GbDecoderHasTransparencyDelegate(IntPtr decoder);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate void GbDecoderSetMinFrameDelayMsDelegate(IntPtr decoder, int minDelayMs);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate int GbDecoderGetMinFrameDelayMsDelegate(IntPtr decoder);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate void GbDecoderSetMaxCachedFramesDelegate(IntPtr decoder, uint maxFrames);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate uint GbDecoderGetMaxCachedFramesDelegate(IntPtr decoder);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        [System.Diagnostics.CodeAnalysis.SuppressMessage("StyleCop.CSharp.ReadabilityRules", "SA1117:Parameters should be on same line or separate lines", Justification = "<En attente>")]
-        private delegate IntPtr GbDecoderGetFramePixelsBgra32PremultipliedScaledDelegate(
-            IntPtr decoder, int index, int targetWidth, int targetHeight,
-            out int outWidth, out int outHeight, out int byteCount, int filterType);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate int GbDecoderGetFramePixelsRgba32BufferDelegate(
-            IntPtr decoder, int index, out IntPtr buffer, out int byteCount);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate int GbDecoderGetFramePixelsBgra32PremultipliedBufferDelegate(
-            IntPtr decoder, int index, out IntPtr buffer, out int byteCount);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        [System.Diagnostics.CodeAnalysis.SuppressMessage("StyleCop.CSharp.ReadabilityRules", "SA1117:Parameters should be on same line or separate lines", Justification = "<En attente>")]
-        private delegate int GbDecoderGetFramePixelsBgra32PremultipliedScaledBufferDelegate(
-            IntPtr decoder, int index, int targetWidth, int targetHeight,
-            out IntPtr buffer, out int outWidth, out int outHeight, out int byteCount, int filterType);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate IntPtr GbPixelBufferGetDataDelegate(IntPtr buffer);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate int GbPixelBufferGetSizeDelegate(IntPtr buffer);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate void GbPixelBufferAddRefDelegate(IntPtr buffer);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate void GbPixelBufferReleaseDelegate(IntPtr buffer);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate int GbVersionGetMajorDelegate();
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate int GbVersionGetMinorDelegate();
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate int GbVersionGetPatchDelegate();
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
-        private delegate IntPtr GbVersionGetStringDelegate();
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate int GbVersionGetIntDelegate();
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate int GbVersionCheckDelegate(int major, int minor, int patch);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate void GbDecoderStartPrefetchingDelegate(IntPtr decoder, int startFrame);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate void GbDecoderStopPrefetchingDelegate(IntPtr decoder);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate void GbDecoderSetCurrentFrameDelegate(IntPtr decoder, int currentFrame);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate void GbDecoderResetCanvasDelegate(IntPtr decoder);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate int GbDecoderGetBackendDelegate(IntPtr decoder);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate IntPtr GbDecoderGetNativeTexturePtrDelegate(IntPtr decoder, int frameIndex);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate int GbDecoderUpdateGpuTextureDelegate(IntPtr decoder, int frameIndex);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate int GbDecoderAdvanceAndUpdateGpuTextureDelegate(IntPtr decoder);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate IntPtr GbDecoderGetCurrentGpuTexturePtrDelegate(IntPtr decoder);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
-        private delegate IntPtr GbDecoderGetLastErrorDelegate();
 
         [StructLayout(LayoutKind.Sequential)]
         public struct VersionInfo
@@ -423,15 +174,15 @@ namespace GifBolt.Internal
             /// <summary>Gets the patch version number.</summary>
             public int Patch;
 
+            /// <summary>Native <c>const char*</c> version string; must be present so the layout matches the C struct.</summary>
+            public IntPtr NativeVersionString;
+
             /// <summary>Gets the version string (e.g., "1.0.0").</summary>
             /// <remarks>
             /// Constructed from major.minor.patch by the wrapper method.
             /// </remarks>
             public string VersionString => $"{this.Major}.{this.Minor}.{this.Patch}";
         }
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate VersionInfo GbVersionGetInfoDelegate();
 
         /// <summary>
         /// Struct containing consolidated GIF metadata.
@@ -457,45 +208,6 @@ namespace GifBolt.Internal
             /// <summary>Gets the maximum number of frames to cache.</summary>
             public uint MaxCachedFrames;
         }
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate DecoderMetadata GbDecoderGetMetadataDelegate(IntPtr decoder);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate FrameAdvanceTimedResult GbDecoderAdvanceFrameTimedDelegate(int currentFrame, int frameCount, int repeatCount, int rawFrameDelayMs, int minFrameDelayMs);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
-        private delegate int GbDecoderComputeRepeatCountDelegate(string repeatBehavior, int isLooping);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate uint GbDecoderCalculateAdaptiveCacheSizeDelegate(int frameCount, float cachePercentage, uint minCachedFrames, uint maxCachedFrames);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate IntPtr GbAnimationContextCreateDelegate(int frameCount, int loopCount, IntPtr repeatBehavior);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate void GbAnimationContextDestroyDelegate(IntPtr context);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate GifBolt.AnimationState GbAnimationContextGetStateDelegate(IntPtr context);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate void GbAnimationContextSetPlayingDelegate(IntPtr context, int isPlaying, int doReset);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate int GbAnimationContextAdvanceDelegate(IntPtr context, int rawFrameDelayMs, int minFrameDelayMs, out GifBolt.AnimationAdvanceResult result);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate void GbAnimationContextSetRepeatCountDelegate(IntPtr context, int repeatCount);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate int GbAnimationContextGetRepeatCountDelegate(IntPtr context);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate int GbAnimationContextGetCurrentFrameDelegate(IntPtr context);
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate void GbAnimationContextSetCurrentFrameDelegate(IntPtr context, int frameIndex);
 
         /// <summary>
         /// Builds the ordered list of places to look for the native library: next to the assembly,
@@ -560,6 +272,9 @@ namespace GifBolt.Internal
                 try
                 {
                     _hModule = NativeLibrary.Load(searchPath);
+                    NativeLibrary.SetDllImportResolver(
+                        typeof(Native).Assembly,
+                        (name, assembly, path) => name == LibraryName ? _hModule : IntPtr.Zero);
                     return;
                 }
                 catch (DllNotFoundException ex)
@@ -578,15 +293,6 @@ namespace GifBolt.Internal
                 lastException);
         }
 
-        /// <summary>
-        /// Gets a delegate for an unmanaged function exported by the native library.
-        /// </summary>
-        private static T GetDelegate<T>(string symbol) where T : Delegate
-        {
-            IntPtr addr = NativeLibrary.GetExport(_hModule, symbol);
-
-            return Marshal.GetDelegateForFunctionPointer<T>(addr);
-        }
 #else
         // Windows-only native library loading for .NET Standard 2.0
         private static void LoadLibraryWindows()
@@ -636,37 +342,21 @@ namespace GifBolt.Internal
             }
         }
 
-        /// <summary>
-        /// Gets a delegate for an unmanaged function exported by the native library.
-        /// </summary>
-        private static T GetDelegate<T>(string symbol) where T : Delegate
-        {
-            IntPtr addr = GetProcAddress(_hModule, symbol);
-            if (addr == IntPtr.Zero)
-            {
-                throw new EntryPointNotFoundException($"Could not find symbol '{symbol}' in native library");
-            }
-
-            return Marshal.GetDelegateForFunctionPointer<T>(addr);
-        }
 #endif
 
         // Kernel32 functions for Windows-only manual DLL loading
         [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
         private static extern IntPtr LoadLibrary(string dllToLoad);
 
-        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Ansi)]
-        private static extern IntPtr GetProcAddress(IntPtr hModule, string procName);
 
-        [DllImport("kernel32.dll", SetLastError = true)]
-        private static extern bool FreeLibrary(IntPtr hModule);
 
 
         /// <summary>
         /// Creates a new GifBolt decoder instance.
         /// </summary>
         /// <returns>Pointer to the newly created decoder.</returns>
-        internal static IntPtr gb_decoder_create() => _gbDecoderCreate();
+        [DllImport(LibraryName, EntryPoint = "gb_decoder_create", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern IntPtr gb_decoder_create();
 
         /// <summary>
         /// Creates a new GifBolt decoder instance with a specified rendering backend.
@@ -677,13 +367,15 @@ namespace GifBolt.Internal
         /// Use this to create decoders with GPU acceleration on Windows (D3D11 or D3D9Ex).
         /// Dummy backend is always available for fallback. Metal backend requires macOS/iOS.
         /// </remarks>
-        internal static IntPtr gb_decoder_create_with_backend(int backend) => _gbDecoderCreateWithBackend(backend);
+        [DllImport(LibraryName, EntryPoint = "gb_decoder_create_with_backend", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern IntPtr gb_decoder_create_with_backend(int backend);
 
         /// <summary>
         /// Destroys a GifBolt decoder instance.
         /// </summary>
         /// <param name="decoder">Pointer to the decoder to destroy.</param>
-        internal static void gb_decoder_destroy(IntPtr decoder) => _gbDecoderDestroy(decoder);
+        [DllImport(LibraryName, EntryPoint = "gb_decoder_destroy", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern void gb_decoder_destroy(IntPtr decoder);
 
         /// <summary>
         /// Loads a GIF from a file path into the decoder.
@@ -691,7 +383,8 @@ namespace GifBolt.Internal
         /// <param name="decoder">Pointer to the decoder.</param>
         /// <param name="path">File path of the GIF to load.</param>
         /// <returns>Status code (0 = success, non-zero = error).</returns>
-        internal static int gb_decoder_load_from_path(IntPtr decoder, string path) => _gbDecoderLoadFromPath(decoder, path);
+        [DllImport(LibraryName, EntryPoint = "gb_decoder_load_from_path", CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
+        internal static extern int gb_decoder_load_from_path(DecoderHandle decoder, string path);
 
         /// <summary>
         /// Loads a GIF from an in-memory buffer into the decoder.
@@ -700,36 +393,40 @@ namespace GifBolt.Internal
         /// <param name="buffer">Pointer to the GIF data buffer.</param>
         /// <param name="length">Length of the buffer in bytes.</param>
         /// <returns>Status code (0 = success, non-zero = error).</returns>
-        internal static int gb_decoder_load_from_memory(IntPtr decoder, IntPtr buffer, int length)
-            => _gbDecoderLoadFromMemory(decoder, buffer, length);
+        [DllImport(LibraryName, EntryPoint = "gb_decoder_load_from_memory", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int gb_decoder_load_from_memory(DecoderHandle decoder, IntPtr buffer, int length);
 
         /// <summary>
         /// Gets the number of frames in the loaded GIF.
         /// </summary>
         /// <param name="decoder">Pointer to the decoder.</param>
         /// <returns>Total frame count.</returns>
-        internal static int gb_decoder_get_frame_count(IntPtr decoder) => _gbDecoderGetFrameCount(decoder);
+        [DllImport(LibraryName, EntryPoint = "gb_decoder_get_frame_count", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int gb_decoder_get_frame_count(DecoderHandle decoder);
 
         /// <summary>
         /// Gets the width of the GIF frames.
         /// </summary>
         /// <param name="decoder">Pointer to the decoder.</param>
         /// <returns>Frame width in pixels.</returns>
-        internal static int gb_decoder_get_width(IntPtr decoder) => _gbDecoderGetWidth(decoder);
+        [DllImport(LibraryName, EntryPoint = "gb_decoder_get_width", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int gb_decoder_get_width(DecoderHandle decoder);
 
         /// <summary>
         /// Gets the height of the GIF frames.
         /// </summary>
         /// <param name="decoder">Pointer to the decoder.</param>
         /// <returns>Frame height in pixels.</returns>
-        internal static int gb_decoder_get_height(IntPtr decoder) => _gbDecoderGetHeight(decoder);
+        [DllImport(LibraryName, EntryPoint = "gb_decoder_get_height", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int gb_decoder_get_height(DecoderHandle decoder);
 
         /// <summary>
         /// Gets the loop count of the GIF.
         /// </summary>
         /// <param name="decoder">Pointer to the decoder.</param>
         /// <returns>Number of times the GIF should loop (0 = infinite).</returns>
-        internal static int gb_decoder_get_loop_count(IntPtr decoder) => _gbDecoderGetLoopCount(decoder);
+        [DllImport(LibraryName, EntryPoint = "gb_decoder_get_loop_count", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int gb_decoder_get_loop_count(DecoderHandle decoder);
 
         /// <summary>
         /// Gets consolidated GIF metadata (width, height, frame count, loop count) in a single call.
@@ -737,7 +434,8 @@ namespace GifBolt.Internal
         /// </summary>
         /// <param name="decoder">Pointer to the decoder.</param>
         /// <returns>A DecoderMetadata struct containing all metadata.</returns>
-        internal static DecoderMetadata gb_decoder_get_metadata(IntPtr decoder) => _gbDecoderGetMetadata?.Invoke(decoder) ?? default;
+        [DllImport(LibraryName, EntryPoint = "gb_decoder_get_metadata", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern DecoderMetadata gb_decoder_get_metadata(DecoderHandle decoder);
 
         /// <summary>
         /// Gets the delay of a specific frame in milliseconds.
@@ -745,7 +443,8 @@ namespace GifBolt.Internal
         /// <param name="decoder">Pointer to the decoder.</param>
         /// <param name="index">Index of the frame.</param>
         /// <returns>Frame delay in milliseconds.</returns>
-        internal static int gb_decoder_get_frame_delay_ms(IntPtr decoder, int index) => _gbDecoderGetFrameDelayMs(decoder, index);
+        [DllImport(LibraryName, EntryPoint = "gb_decoder_get_frame_delay_ms", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int gb_decoder_get_frame_delay_ms(DecoderHandle decoder, int index);
 
         /// <summary>
         /// Gets the raw RGBA32 pixel data for a frame.
@@ -754,8 +453,8 @@ namespace GifBolt.Internal
         /// <param name="index">Index of the frame.</param>
         /// <param name="byteCount">Returns the number of bytes in the pixel buffer.</param>
         /// <returns>Pointer to the RGBA32 pixel data.</returns>
-        internal static IntPtr gb_decoder_get_frame_pixels_rgba32(IntPtr decoder, int index, out int byteCount)
-             => _gbDecoderGetFramePixelsRgba32(decoder, index, out byteCount);
+        [DllImport(LibraryName, EntryPoint = "gb_decoder_get_frame_pixels_rgba32", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern IntPtr gb_decoder_get_frame_pixels_rgba32(DecoderHandle decoder, int index, out int byteCount);
 
         /// <summary>
         /// Gets the raw BGRA32 premultiplied pixel data for a frame.
@@ -764,54 +463,56 @@ namespace GifBolt.Internal
         /// <param name="index">Index of the frame.</param>
         /// <param name="byteCount">Returns the number of bytes in the pixel buffer.</param>
         /// <returns>Pointer to the BGRA32 premultiplied pixel data.</returns>
-        internal static IntPtr gb_decoder_get_frame_pixels_bgra32_premultiplied(IntPtr decoder, int index, out int byteCount)
-             => _gbDecoderGetFramePixelsBgra32Premultiplied(decoder, index, out byteCount);
+        [DllImport(LibraryName, EntryPoint = "gb_decoder_get_frame_pixels_bgra32_premultiplied", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern IntPtr gb_decoder_get_frame_pixels_bgra32_premultiplied(DecoderHandle decoder, int index, out int byteCount);
 
         /// <summary>
         /// Gets the background color of the GIF.
         /// </summary>
         /// <param name="decoder">Pointer to the decoder.</param>
         /// <returns>Background color as 0xAARRGGBB.</returns>
-        internal static uint gb_decoder_get_background_color(IntPtr decoder) => _gbDecoderGetBackgroundColor(decoder);
+        [DllImport(LibraryName, EntryPoint = "gb_decoder_get_background_color", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern uint gb_decoder_get_background_color(DecoderHandle decoder);
 
         /// <summary>
         /// Checks if the GIF contains transparent pixels.
         /// </summary>
         /// <param name="decoder">Pointer to the decoder.</param>
         /// <returns>1 if the GIF has transparency; 0 otherwise.</returns>
-        internal static int gb_decoder_has_transparency(IntPtr decoder) => _gbDecoderHasTransparency(decoder);
+        [DllImport(LibraryName, EntryPoint = "gb_decoder_has_transparency", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int gb_decoder_has_transparency(DecoderHandle decoder);
 
         /// <summary>
         /// Sets the minimum frame delay for the decoder.
         /// </summary>
         /// <param name="decoder">Pointer to the decoder.</param>
         /// <param name="minDelayMs">Minimum frame delay in milliseconds.</param>
-        internal static void gb_decoder_set_min_frame_delay_ms(IntPtr decoder, int minDelayMs)
-             => _gbDecoderSetMinFrameDelayMs(decoder, minDelayMs);
+        [DllImport(LibraryName, EntryPoint = "gb_decoder_set_min_frame_delay_ms", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern void gb_decoder_set_min_frame_delay_ms(DecoderHandle decoder, int minDelayMs);
 
         /// <summary>
         /// Gets the minimum frame delay for the decoder.
         /// </summary>
         /// <param name="decoder">Pointer to the decoder.</param>
         /// <returns>Minimum frame delay in milliseconds.</returns>
-        internal static int gb_decoder_get_min_frame_delay_ms(IntPtr decoder)
-             => _gbDecoderGetMinFrameDelayMs(decoder);
+        [DllImport(LibraryName, EntryPoint = "gb_decoder_get_min_frame_delay_ms", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int gb_decoder_get_min_frame_delay_ms(DecoderHandle decoder);
 
         /// <summary>
         /// Sets the maximum number of frames to cache in memory.
         /// </summary>
         /// <param name="decoder">Pointer to the decoder.</param>
         /// <param name="maxFrames">Maximum number of frames to keep in the cache.</param>
-        internal static void gb_decoder_set_max_cached_frames(IntPtr decoder, uint maxFrames)
-             => _gbDecoderSetMaxCachedFrames(decoder, maxFrames);
+        [DllImport(LibraryName, EntryPoint = "gb_decoder_set_max_cached_frames", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern void gb_decoder_set_max_cached_frames(DecoderHandle decoder, uint maxFrames);
 
         /// <summary>
         /// Gets the maximum number of frames cached in memory.
         /// </summary>
         /// <param name="decoder">Pointer to the decoder.</param>
         /// <returns>Maximum number of cached frames.</returns>
-        internal static uint gb_decoder_get_max_cached_frames(IntPtr decoder)
-             => _gbDecoderGetMaxCachedFrames(decoder);
+        [DllImport(LibraryName, EntryPoint = "gb_decoder_get_max_cached_frames", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern uint gb_decoder_get_max_cached_frames(DecoderHandle decoder);
 
         /// <summary>
         /// Gets scaled BGRA32 premultiplied pixel data for a frame.
@@ -825,16 +526,8 @@ namespace GifBolt.Internal
         /// <param name="byteCount">Returns the number of bytes in the pixel buffer.</param>
         /// <param name="filterType">Scaling filter type (e.g., nearest, bilinear).</param>
         /// <returns>Pointer to the scaled BGRA32 premultiplied pixel data.</returns>
-        internal static IntPtr gb_decoder_get_frame_pixels_bgra32_premultiplied_scaled(
-            IntPtr decoder,
-            int index,
-            int targetWidth,
-            int targetHeight,
-            out int outWidth,
-            out int outHeight,
-            out int byteCount,
-            int filterType)
-             => _gbDecoderGetFramePixelsBgra32PremultipliedScaled(decoder, index, targetWidth, targetHeight, out outWidth, out outHeight, out byteCount, filterType);
+        [DllImport(LibraryName, EntryPoint = "gb_decoder_get_frame_pixels_bgra32_premultiplied_scaled", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern IntPtr gb_decoder_get_frame_pixels_bgra32_premultiplied_scaled(DecoderHandle decoder, int index, int targetWidth, int targetHeight, out int outWidth, out int outHeight, out int byteCount, int filterType);
 
         /// <summary>
         /// Gets complete version information in a single call.
@@ -843,7 +536,7 @@ namespace GifBolt.Internal
         /// <returns>A VersionInfo struct containing version details.</returns>
         internal static VersionInfo gb_version_get_info()
         {
-            var result = _gbVersionGetInfo?.Invoke() ?? default;
+            var result = Raw.gb_version_get_info();
             return result;
         }
 
@@ -851,31 +544,36 @@ namespace GifBolt.Internal
         /// Gets the major version of GifBolt.
         /// </summary>
         /// <returns>Major version number.</returns>
-        internal static int gb_version_get_major() => _gbVersionGetMajor();
+        [DllImport(LibraryName, EntryPoint = "gb_version_get_major", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int gb_version_get_major();
 
         /// <summary>
         /// Gets the minor version of GifBolt.
         /// </summary>
         /// <returns>Minor version number.</returns>
-        internal static int gb_version_get_minor() => _gbVersionGetMinor();
+        [DllImport(LibraryName, EntryPoint = "gb_version_get_minor", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int gb_version_get_minor();
 
         /// <summary>
         /// Gets the patch version of GifBolt.
         /// </summary>
         /// <returns>Patch version number.</returns>
-        internal static int gb_version_get_patch() => _gbVersionGetPatch();
+        [DllImport(LibraryName, EntryPoint = "gb_version_get_patch", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int gb_version_get_patch();
 
         /// <summary>
         /// Gets the version string of GifBolt.
         /// </summary>
         /// <returns>Pointer to a null-terminated version string.</returns>
-        internal static IntPtr gb_version_get_string() => _gbVersionGetString();
+        [DllImport(LibraryName, EntryPoint = "gb_version_get_string", CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
+        internal static extern IntPtr gb_version_get_string();
 
         /// <summary>
         /// Gets the version as a single integer (major*10000 + minor*100 + patch).
         /// </summary>
         /// <returns>Integer representation of the version.</returns>
-        internal static int gb_version_get_int() => _gbVersionGetInt();
+        [DllImport(LibraryName, EntryPoint = "gb_version_get_int", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int gb_version_get_int();
 
         /// <summary>
         /// Checks if the current GifBolt version is at least the given version.
@@ -884,45 +582,46 @@ namespace GifBolt.Internal
         /// <param name="minor">Minor version.</param>
         /// <param name="patch">Patch version.</param>
         /// <returns>1 if current version >= specified version, 0 otherwise.</returns>
-        internal static int gb_version_check(int major, int minor, int patch) => _gbVersionCheck(major, minor, patch);
+        [DllImport(LibraryName, EntryPoint = "gb_version_check", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int gb_version_check(int major, int minor, int patch);
 
         /// <summary>
         /// Starts prefetching frames from a specified start frame.
         /// </summary>
         /// <param name="decoder">Pointer to the decoder.</param>
         /// <param name="startFrame">Index of the frame to start prefetching from.</param>
-        internal static void gb_decoder_start_prefetching(IntPtr decoder, int startFrame)
-             => _gbDecoderStartPrefetching(decoder, startFrame);
+        [DllImport(LibraryName, EntryPoint = "gb_decoder_start_prefetching", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern void gb_decoder_start_prefetching(DecoderHandle decoder, int startFrame);
 
         /// <summary>
         /// Stops prefetching frames.
         /// </summary>
         /// <param name="decoder">Pointer to the decoder.</param>
-        internal static void gb_decoder_stop_prefetching(IntPtr decoder)
-             => _gbDecoderStopPrefetching(decoder);
+        [DllImport(LibraryName, EntryPoint = "gb_decoder_stop_prefetching", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern void gb_decoder_stop_prefetching(DecoderHandle decoder);
 
         /// <summary>
         /// Sets the current frame index of the decoder.
         /// </summary>
         /// <param name="decoder">Pointer to the decoder.</param>
         /// <param name="currentFrame">Frame index to set as current.</param>
-        internal static void gb_decoder_set_current_frame(IntPtr decoder, int currentFrame)
-             => _gbDecoderSetCurrentFrame(decoder, currentFrame);
+        [DllImport(LibraryName, EntryPoint = "gb_decoder_set_current_frame", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern void gb_decoder_set_current_frame(DecoderHandle decoder, int currentFrame);
 
         /// <summary>
         /// Resets the canvas composition state for looping.
         /// </summary>
         /// <param name="decoder">Pointer to the decoder.</param>
-        internal static void gb_decoder_reset_canvas(IntPtr decoder)
-             => _gbDecoderResetCanvas(decoder);
+        [DllImport(LibraryName, EntryPoint = "gb_decoder_reset_canvas", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern void gb_decoder_reset_canvas(DecoderHandle decoder);
 
         /// <summary>
         /// Gets the rendering backend type.
         /// </summary>
         /// <param name="decoder">Pointer to the decoder.</param>
         /// <returns>Backend ID: 0=Dummy, 1=D3D11, 2=Metal; -1 on error.</returns>
-        internal static int gb_decoder_get_backend(IntPtr decoder)
-             => _gbDecoderGetBackend(decoder);
+        [DllImport(LibraryName, EntryPoint = "gb_decoder_get_backend", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int gb_decoder_get_backend(DecoderHandle decoder);
 
         /// <summary>
         /// Gets the native GPU texture pointer for zero-copy rendering.
@@ -930,8 +629,8 @@ namespace GifBolt.Internal
         /// <param name="decoder">Pointer to the decoder.</param>
         /// <param name="frameIndex">The frame index to get the texture for.</param>
         /// <returns>Native texture pointer (ID3D11Texture2D* or MTLTexture*), or IntPtr.Zero on error.</returns>
-        internal static IntPtr gb_decoder_get_native_texture_ptr(IntPtr decoder, int frameIndex)
-             => _gbDecoderGetNativeTexturePtr(decoder, frameIndex);
+        [DllImport(LibraryName, EntryPoint = "gb_decoder_get_native_texture_ptr", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern IntPtr gb_decoder_get_native_texture_ptr(DecoderHandle decoder, int frameIndex);
 
         /// <summary>
         /// Updates the GPU texture with the specified frame's pixel data.
@@ -939,24 +638,24 @@ namespace GifBolt.Internal
         /// <param name="decoder">Pointer to the decoder.</param>
         /// <param name="frameIndex">The frame index to update to.</param>
         /// <returns>1 if update succeeded; 0 otherwise.</returns>
-        internal static int gb_decoder_update_gpu_texture(IntPtr decoder, int frameIndex)
-             => _gbDecoderUpdateGpuTexture(decoder, frameIndex);
+        [DllImport(LibraryName, EntryPoint = "gb_decoder_update_gpu_texture", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int gb_decoder_update_gpu_texture(DecoderHandle decoder, int frameIndex);
 
         /// <summary>
         /// Advances to the next frame and updates the GPU texture with automatic looping.
         /// </summary>
         /// <param name="decoder">Pointer to the decoder.</param>
         /// <returns>1 if frame advanced and texture updated; 0 on error.</returns>
-        internal static int gb_decoder_advance_and_update_gpu_texture(IntPtr decoder)
-             => _gbDecoderAdvanceAndUpdateGpuTexture != null ? _gbDecoderAdvanceAndUpdateGpuTexture(decoder) : 0;
+        internal static int gb_decoder_advance_and_update_gpu_texture(DecoderHandle decoder)
+             => Raw.gb_decoder_advance_and_update_gpu_texture(decoder);
 
         /// <summary>
         /// Gets the native GPU texture pointer for the current frame.
         /// </summary>
         /// <param name="decoder">Pointer to the decoder.</param>
         /// <returns>Native texture pointer (ID3D9Surface* for D3D, MTLTexture* for Metal), or IntPtr.Zero on error.</returns>
-        internal static IntPtr gb_decoder_get_current_gpu_texture_ptr(IntPtr decoder)
-             => _gbDecoderGetCurrentGpuTexturePtr(decoder);
+        [DllImport(LibraryName, EntryPoint = "gb_decoder_get_current_gpu_texture_ptr", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern IntPtr gb_decoder_get_current_gpu_texture_ptr(DecoderHandle decoder);
 
         /// <summary>
         /// Gets the last error message from a backend initialization failure.
@@ -964,7 +663,7 @@ namespace GifBolt.Internal
         /// <returns>Error message string, or empty string if no error.</returns>
         internal static string GB_decoder_get_last_error()
         {
-            var ptr = _gbDecoderGetLastError?.Invoke() ?? IntPtr.Zero;
+            var ptr = Raw.gb_decoder_get_last_error();
             return ptr != IntPtr.Zero ? Marshal.PtrToStringAnsi(ptr) ?? string.Empty : string.Empty;
         }
 
@@ -981,8 +680,8 @@ namespace GifBolt.Internal
         /// This function consolidates frame advancement, delay computation, and repeat count
         /// management into a single operation, reducing the overhead of multiple P/Invoke calls.
         /// </remarks>
-        internal static FrameAdvanceTimedResult gb_decoder_advance_frame_timed(int currentFrame, int frameCount, int repeatCount, int rawFrameDelayMs, int minFrameDelayMs)
-             => _gbDecoderAdvanceFrameTimed?.Invoke(currentFrame, frameCount, repeatCount, rawFrameDelayMs, minFrameDelayMs) ?? default;
+        [DllImport(LibraryName, EntryPoint = "gb_decoder_advance_frame_timed", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern FrameAdvanceTimedResult gb_decoder_advance_frame_timed(int currentFrame, int frameCount, int repeatCount, int rawFrameDelayMs, int minFrameDelayMs);
 
         /// <summary>
         /// Computes the repeat count from a repeat behavior string (in C++).
@@ -991,7 +690,7 @@ namespace GifBolt.Internal
         /// <param name="isLooping">Whether the GIF metadata indicates infinite looping.</param>
         /// <returns>-1 for infinite repeat, positive integer for finite repeats.</returns>
         internal static int gb_decoder_compute_repeat_count(string? repeatBehavior, int isLooping)
-             => _gbDecoderComputeRepeatCount?.Invoke(repeatBehavior ?? string.Empty, isLooping) ?? (isLooping != 0 ? -1 : 1);
+             => Raw.gb_decoder_compute_repeat_count(repeatBehavior ?? string.Empty, isLooping);
 
         /// <summary>
         /// Calculates adaptive cache size based on frame count and percentage (in C++).
@@ -1002,7 +701,7 @@ namespace GifBolt.Internal
         /// <param name="maxCachedFrames">Maximum frames to keep cached.</param>
         /// <returns>The recommended cache size in frames.</returns>
         internal static uint gb_decoder_calculate_adaptive_cache_size(int frameCount, float cachePercentage, uint minCachedFrames, uint maxCachedFrames)
-             => _gbDecoderCalculateAdaptiveCacheSize?.Invoke(frameCount, cachePercentage, minCachedFrames, maxCachedFrames) ?? minCachedFrames;
+             => Raw.gb_decoder_calculate_adaptive_cache_size(frameCount, cachePercentage, minCachedFrames, maxCachedFrames);
 
         /// <summary>
         /// Gets RGBA32 pixel data as a reference-counted buffer.
@@ -1013,11 +712,11 @@ namespace GifBolt.Internal
         /// <param name="byteCount">Returns the number of bytes in the pixel buffer.</param>
         /// <returns>1 if successful; 0 otherwise.</returns>
         internal static int gb_decoder_get_frame_pixels_rgba32_buffer(
-            IntPtr decoder, int index, out IntPtr buffer, out int byteCount)
+            DecoderHandle decoder, int index, out IntPtr buffer, out int byteCount)
         {
             buffer = IntPtr.Zero;
             byteCount = 0;
-            return _gbDecoderGetFramePixelsRgba32Buffer?.Invoke(decoder, index, out buffer, out byteCount) ?? 0;
+            return Raw.gb_decoder_get_frame_pixels_rgba32_buffer(decoder, index, out buffer, out byteCount);
         }
 
         /// <summary>
@@ -1029,11 +728,11 @@ namespace GifBolt.Internal
         /// <param name="byteCount">Returns the number of bytes in the pixel buffer.</param>
         /// <returns>1 if successful; 0 otherwise.</returns>
         internal static int gb_decoder_get_frame_pixels_bgra32_premultiplied_buffer(
-            IntPtr decoder, int index, out IntPtr buffer, out int byteCount)
+            DecoderHandle decoder, int index, out IntPtr buffer, out int byteCount)
         {
             buffer = IntPtr.Zero;
             byteCount = 0;
-            return _gbDecoderGetFramePixelsBgra32PremultipliedBuffer?.Invoke(decoder, index, out buffer, out byteCount) ?? 0;
+            return Raw.gb_decoder_get_frame_pixels_bgra32_premultiplied_buffer(decoder, index, out buffer, out byteCount);
         }
 
         /// <summary>
@@ -1050,15 +749,15 @@ namespace GifBolt.Internal
         /// <param name="filterType">Scaling filter type (e.g., nearest, bilinear).</param>
         /// <returns>1 if successful; 0 otherwise.</returns>
         internal static int gb_decoder_get_frame_pixels_bgra32_premultiplied_scaled_buffer(
-            IntPtr decoder, int index, int targetWidth, int targetHeight,
+            DecoderHandle decoder, int index, int targetWidth, int targetHeight,
             out IntPtr buffer, out int outWidth, out int outHeight, out int byteCount, int filterType)
         {
             buffer = IntPtr.Zero;
             outWidth = 0;
             outHeight = 0;
             byteCount = 0;
-            return _gbDecoderGetFramePixelsBgra32PremultipliedScaledBuffer?.Invoke(
-                decoder, index, targetWidth, targetHeight, out buffer, out outWidth, out outHeight, out byteCount, filterType) ?? 0;
+            return Raw.gb_decoder_get_frame_pixels_bgra32_premultiplied_scaled_buffer(
+                decoder, index, targetWidth, targetHeight, out buffer, out outWidth, out outHeight, out byteCount, filterType);
         }
 
         /// <summary>
@@ -1067,7 +766,7 @@ namespace GifBolt.Internal
         /// <param name="buffer">The pixel buffer handle.</param>
         /// <returns>Pointer to pixel data, or IntPtr.Zero if invalid.</returns>
         internal static IntPtr gb_pixel_buffer_get_data(IntPtr buffer)
-             => _gbPixelBufferGetData?.Invoke(buffer) ?? IntPtr.Zero;
+             => Raw.gb_pixel_buffer_get_data(buffer);
 
         /// <summary>
         /// Gets the size of a pixel buffer in bytes.
@@ -1075,7 +774,7 @@ namespace GifBolt.Internal
         /// <param name="buffer">The pixel buffer handle.</param>
         /// <returns>Size in bytes, or 0 if invalid.</returns>
         internal static int gb_pixel_buffer_get_size(IntPtr buffer)
-             => _gbPixelBufferGetSize?.Invoke(buffer) ?? 0;
+             => Raw.gb_pixel_buffer_get_size(buffer);
 
         /// <summary>
         /// Increments the reference count on a pixel buffer.
@@ -1083,7 +782,7 @@ namespace GifBolt.Internal
         /// <param name="buffer">The pixel buffer handle.</param>
         internal static void gb_pixel_buffer_add_ref(IntPtr buffer)
         {
-            _gbPixelBufferAddRef?.Invoke(buffer);
+            Raw.gb_pixel_buffer_add_ref(buffer);
         }
 
         /// <summary>
@@ -1092,7 +791,7 @@ namespace GifBolt.Internal
         /// <param name="buffer">The pixel buffer handle.</param>
         internal static void gb_pixel_buffer_release(IntPtr buffer)
         {
-            _gbPixelBufferRelease?.Invoke(buffer);
+            Raw.gb_pixel_buffer_release(buffer);
         }
 
         /// <summary>
@@ -1112,7 +811,7 @@ namespace GifBolt.Internal
 
             try
             {
-                return _gbAnimationContextCreate?.Invoke(frameCount, loopCount, behaviorPtr) ?? IntPtr.Zero;
+                return Raw.gb_animation_context_create(frameCount, loopCount, behaviorPtr);
             }
             finally
             {
@@ -1129,7 +828,7 @@ namespace GifBolt.Internal
         /// <param name="context">The animation context handle to destroy.</param>
         internal static void gb_animation_context_destroy(IntPtr context)
         {
-            _gbAnimationContextDestroy?.Invoke(context);
+            Raw.gb_animation_context_destroy(context);
         }
 
         /// <summary>
@@ -1139,7 +838,7 @@ namespace GifBolt.Internal
         /// <returns>An AnimationState struct containing the current state.</returns>
         internal static GifBolt.AnimationState gb_animation_context_get_state(IntPtr context)
         {
-            return _gbAnimationContextGetState?.Invoke(context) ?? default;
+            return Raw.gb_animation_context_get_state(context);
         }
 
         /// <summary>
@@ -1150,7 +849,7 @@ namespace GifBolt.Internal
         /// <param name="doReset">1 to reset to frame 0, 0 to maintain current position.</param>
         internal static void gb_animation_context_set_playing(IntPtr context, int isPlaying, int doReset)
         {
-            _gbAnimationContextSetPlaying?.Invoke(context, isPlaying, doReset);
+            Raw.gb_animation_context_set_playing(context, isPlaying, doReset);
         }
 
         /// <summary>
@@ -1164,7 +863,7 @@ namespace GifBolt.Internal
         internal static int gb_animation_context_advance(IntPtr context, int rawFrameDelayMs, int minFrameDelayMs, out GifBolt.AnimationAdvanceResult result)
         {
             result = default;
-            return _gbAnimationContextAdvance?.Invoke(context, rawFrameDelayMs, minFrameDelayMs, out result) ?? 0;
+            return Raw.gb_animation_context_advance(context, rawFrameDelayMs, minFrameDelayMs, out result);
         }
 
         /// <summary>
@@ -1174,7 +873,7 @@ namespace GifBolt.Internal
         /// <param name="repeatCount">-1 for infinite, 0 to stop, >0 for specific repeat count.</param>
         internal static void gb_animation_context_set_repeat_count(IntPtr context, int repeatCount)
         {
-            _gbAnimationContextSetRepeatCount?.Invoke(context, repeatCount);
+            Raw.gb_animation_context_set_repeat_count(context, repeatCount);
         }
 
         /// <summary>
@@ -1184,7 +883,7 @@ namespace GifBolt.Internal
         /// <returns>The current repeat count (-1=infinite, 0=stop, >0=remaining).</returns>
         internal static int gb_animation_context_get_repeat_count(IntPtr context)
         {
-            return _gbAnimationContextGetRepeatCount?.Invoke(context) ?? 1;
+            return Raw.gb_animation_context_get_repeat_count(context);
         }
 
         /// <summary>
@@ -1194,7 +893,7 @@ namespace GifBolt.Internal
         /// <returns>The current frame index (0-based).</returns>
         internal static int gb_animation_context_get_current_frame(IntPtr context)
         {
-            return _gbAnimationContextGetCurrentFrame?.Invoke(context) ?? 0;
+            return Raw.gb_animation_context_get_current_frame(context);
         }
 
         /// <summary>
@@ -1204,7 +903,74 @@ namespace GifBolt.Internal
         /// <param name="frameIndex">The frame index to set (0-based).</param>
         internal static void gb_animation_context_set_current_frame(IntPtr context, int frameIndex)
         {
-            _gbAnimationContextSetCurrentFrame?.Invoke(context, frameIndex);
+            Raw.gb_animation_context_set_current_frame(context, frameIndex);
+        }
+
+        /// <summary>Direct P/Invoke declarations wrapped by managed helpers below.</summary>
+        private static class Raw
+        {
+        [DllImport(LibraryName, EntryPoint = "gb_decoder_get_frame_pixels_rgba32_buffer", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int gb_decoder_get_frame_pixels_rgba32_buffer(DecoderHandle decoder, int index, out IntPtr buffer, out int byteCount);
+
+        [DllImport(LibraryName, EntryPoint = "gb_decoder_get_frame_pixels_bgra32_premultiplied_buffer", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int gb_decoder_get_frame_pixels_bgra32_premultiplied_buffer(DecoderHandle decoder, int index, out IntPtr buffer, out int byteCount);
+
+        [DllImport(LibraryName, EntryPoint = "gb_decoder_get_frame_pixels_bgra32_premultiplied_scaled_buffer", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int gb_decoder_get_frame_pixels_bgra32_premultiplied_scaled_buffer(DecoderHandle decoder, int index, int targetWidth, int targetHeight, out IntPtr buffer, out int outWidth, out int outHeight, out int byteCount, int filterType);
+
+        [DllImport(LibraryName, EntryPoint = "gb_pixel_buffer_get_data", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern IntPtr gb_pixel_buffer_get_data(IntPtr buffer);
+
+        [DllImport(LibraryName, EntryPoint = "gb_pixel_buffer_get_size", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int gb_pixel_buffer_get_size(IntPtr buffer);
+
+        [DllImport(LibraryName, EntryPoint = "gb_pixel_buffer_add_ref", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern void gb_pixel_buffer_add_ref(IntPtr buffer);
+
+        [DllImport(LibraryName, EntryPoint = "gb_pixel_buffer_release", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern void gb_pixel_buffer_release(IntPtr buffer);
+
+        [DllImport(LibraryName, EntryPoint = "gb_version_get_info", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern VersionInfo gb_version_get_info();
+
+        [DllImport(LibraryName, EntryPoint = "gb_decoder_advance_and_update_gpu_texture", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int gb_decoder_advance_and_update_gpu_texture(DecoderHandle decoder);
+
+        [DllImport(LibraryName, EntryPoint = "gb_decoder_get_last_error", CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
+        internal static extern IntPtr gb_decoder_get_last_error();
+
+        [DllImport(LibraryName, EntryPoint = "gb_decoder_compute_repeat_count", CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
+        internal static extern int gb_decoder_compute_repeat_count(string repeatBehavior, int isLooping);
+
+        [DllImport(LibraryName, EntryPoint = "gb_decoder_calculate_adaptive_cache_size", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern uint gb_decoder_calculate_adaptive_cache_size(int frameCount, float cachePercentage, uint minCachedFrames, uint maxCachedFrames);
+
+        [DllImport(LibraryName, EntryPoint = "gb_animation_context_create", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern IntPtr gb_animation_context_create(int frameCount, int loopCount, IntPtr repeatBehavior);
+
+        [DllImport(LibraryName, EntryPoint = "gb_animation_context_destroy", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern void gb_animation_context_destroy(IntPtr context);
+
+        [DllImport(LibraryName, EntryPoint = "gb_animation_context_get_state", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern GifBolt.AnimationState gb_animation_context_get_state(IntPtr context);
+
+        [DllImport(LibraryName, EntryPoint = "gb_animation_context_set_playing", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern void gb_animation_context_set_playing(IntPtr context, int isPlaying, int doReset);
+
+        [DllImport(LibraryName, EntryPoint = "gb_animation_context_advance", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int gb_animation_context_advance(IntPtr context, int rawFrameDelayMs, int minFrameDelayMs, out GifBolt.AnimationAdvanceResult result);
+
+        [DllImport(LibraryName, EntryPoint = "gb_animation_context_set_repeat_count", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern void gb_animation_context_set_repeat_count(IntPtr context, int repeatCount);
+
+        [DllImport(LibraryName, EntryPoint = "gb_animation_context_get_repeat_count", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int gb_animation_context_get_repeat_count(IntPtr context);
+
+        [DllImport(LibraryName, EntryPoint = "gb_animation_context_get_current_frame", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int gb_animation_context_get_current_frame(IntPtr context);
+
+        [DllImport(LibraryName, EntryPoint = "gb_animation_context_set_current_frame", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern void gb_animation_context_set_current_frame(IntPtr context, int frameIndex);
         }
     }
 

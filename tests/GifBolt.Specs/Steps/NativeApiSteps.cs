@@ -10,22 +10,19 @@ namespace GifBolt.Specs
     [Binding]
     public sealed class NativeApiSteps
     {
-        private IntPtr _decoder;
+        private DecoderHandle _decoder = new DecoderHandle();
 
         [AfterScenario]
         public void Cleanup()
         {
-            if (this._decoder != IntPtr.Zero)
-            {
-                Native.gb_decoder_destroy(this._decoder);
-            }
+            this._decoder.Dispose();
         }
 
         [When("I create a decoder through the C API and load the sample GIF")]
         public void Create()
         {
-            this._decoder = Native.gb_decoder_create();
-            Assert.NotEqual(IntPtr.Zero, this._decoder);
+            this._decoder = new DecoderHandle(Native.gb_decoder_create());
+            Assert.False(this._decoder.IsInvalid);
             Assert.NotEqual(0, Native.gb_decoder_load_from_path(this._decoder, Sample.Path));
         }
 
@@ -145,7 +142,7 @@ namespace GifBolt.Specs
         [Then("every C API call with a null decoder returns a neutral value")]
         public void NullHandles()
         {
-            IntPtr z = IntPtr.Zero;
+            var z = new DecoderHandle();
             Assert.Equal(0, Native.gb_decoder_get_frame_count(z));
             Assert.Equal(0, Native.gb_decoder_get_width(z));
             Assert.Equal(0, Native.gb_decoder_get_height(z));
@@ -162,7 +159,7 @@ namespace GifBolt.Specs
             Native.gb_decoder_set_current_frame(z, 1);
             Native.gb_decoder_stop_prefetching(z);
             Native.gb_decoder_start_prefetching(z, 0);
-            Native.gb_decoder_destroy(z);
+            Native.gb_decoder_destroy(IntPtr.Zero);
             Native.gb_decoder_set_min_frame_delay_ms(z, 5);
             Native.gb_decoder_set_max_cached_frames(z, 5);
             Assert.Equal(0, Native.gb_decoder_get_min_frame_delay_ms(z));
