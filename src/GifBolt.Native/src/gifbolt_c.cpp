@@ -184,12 +184,12 @@ const void* FramePixels(gb_decoder_t decoder, int index, int* byteCount, PixelsF
     try
     {
         auto* dec = reinterpret_cast<GifDecoder*>(decoder);
-        const GifFrame& frame = dec->GetFrame(static_cast<uint32_t>(index));
-        const void* pixels = pixelsOf(*dec, frame, static_cast<uint32_t>(index));
+        const auto frame = dec->GetFrame(static_cast<uint32_t>(index));
+        const void* pixels = pixelsOf(*dec, *frame, static_cast<uint32_t>(index));
         if (pixels != nullptr && byteCount != nullptr)
         {
             // frame.pixels.size() is in uint32_t units
-            *byteCount = static_cast<int>(frame.pixels.size() * sizeof(uint32_t));
+            *byteCount = static_cast<int>(frame->pixels.size() * sizeof(uint32_t));
         }
         return pixels;
     }
@@ -431,8 +431,7 @@ extern "C"
         }
         try
         {
-            const GifFrame& f = ptr->GetFrame(static_cast<uint32_t>(index));
-            return static_cast<int>(f.delayMs);
+            return static_cast<int>(ptr->GetFrame(static_cast<uint32_t>(index))->delayMs);
         }
         catch (...)
         {

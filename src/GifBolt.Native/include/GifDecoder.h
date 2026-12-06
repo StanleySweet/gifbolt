@@ -137,9 +137,10 @@ class GifDecoder
 
     /// \brief Gets the frame data at the specified index.
     /// \param index The zero-based index of the frame.
-    /// \return A reference to the GifFrame at the specified index.
+    /// \return The frame. It stays valid after the cache evicts it, so it is safe to hold across
+    /// further calls.
     /// \throws std::out_of_range if index >= GetFrameCount().
-    const GifFrame& GetFrame(uint32_t index) const;
+    std::shared_ptr<const GifFrame> GetFrame(uint32_t index) const;
 
     /// \brief Gets the width of the GIF image.
     /// \return The width in pixels, or 0 if no GIF is loaded.

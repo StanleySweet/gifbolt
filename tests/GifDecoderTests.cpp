@@ -18,8 +18,8 @@ TEST_CASE("GifDecoder applies minFrameDelayMs to all frames in sample.gif", "[Gi
     REQUIRE(frameCount > 0);
     for (uint32_t i = 0; i < frameCount; ++i)
     {
-        const GifFrame& frame = decoder.GetFrame(i);
-        REQUIRE(frame.delayMs >= minDelay);
+        const auto frame = decoder.GetFrame(i);
+        REQUIRE(frame->delayMs >= minDelay);
     }
 }
 
@@ -76,10 +76,33 @@ TEST_CASE("GifDecoder default frame cache is small and gives the same pixels as 
     {
         for (uint32_t i = 0; i < small.GetFrameCount(); ++i)
         {
-            const GifFrame& a = small.GetFrame(i);
-            const GifFrame& b = full.GetFrame(i);
-            REQUIRE(a.pixels == b.pixels);
-            REQUIRE(a.delayMs == b.delayMs);
+            const auto a = small.GetFrame(i);
+            const auto b = full.GetFrame(i);
+            REQUIRE(a->pixels == b->pixels);
+            REQUIRE(a->delayMs == b->delayMs);
         }
     }
+}
+
+TEST_CASE("A frame returned by GetFrame survives the cache evicting it", "[GifDecoder][Cache]")
+{
+    GifDecoder small;
+    GifDecoder full;
+    REQUIRE(small.LoadFromFile("assets/large.gif"));
+    REQUIRE(full.LoadFromFile("assets/large.gif"));
+    REQUIRE(small.GetFrameCount() >= 4);
+    full.SetMaxCachedFrames(full.GetFrameCount());
+    small.SetMaxCachedFrames(2);
+
+    const auto held = small.GetFrame(0);
+    const std::vector<uint32_t> expected = full.GetFrame(0)->pixels;
+
+    // 1, 2 and 3 push frame 0 out of a cache of 2, and each cache hit rotates the cache vectors
+    small.GetFrame(1);
+    small.GetFrame(2);
+    small.GetFrame(1);
+    small.GetFrame(3);
+
+    REQUIRE(held->pixels == expected);
+    REQUIRE(held->pixels != small.GetFrame(3)->pixels);
 }

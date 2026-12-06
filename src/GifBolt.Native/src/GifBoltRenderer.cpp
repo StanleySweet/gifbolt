@@ -15,7 +15,7 @@ namespace GifBolt
 class GifBoltRenderer::Impl
 {
    public:
-    Impl() 
+    Impl()
         : m_DeviceContext(std::make_shared<Renderer::DummyDeviceCommandContext>()),
           m_Backend(Renderer::Backend::DUMMY)
     {
@@ -150,9 +150,9 @@ bool GifBoltRenderer::Render()
         auto elapsed =
             std::chrono::duration_cast<std::chrono::milliseconds>(now - pImpl->m_LastFrameTime);
 
-        const auto& currentFrame = pImpl->m_Decoder->GetFrame(pImpl->m_CurrentFrame);
+        const auto currentFrame = pImpl->m_Decoder->GetFrame(pImpl->m_CurrentFrame);
 
-        if (elapsed.count() >= currentFrame.delayMs)
+        if (elapsed.count() >= currentFrame->delayMs)
         {
             pImpl->m_CurrentFrame++;
             if (pImpl->m_CurrentFrame >= pImpl->m_Decoder->GetFrameCount())
@@ -172,18 +172,18 @@ bool GifBoltRenderer::Render()
     }
 
     // Get current frame
-    const auto& frame = pImpl->m_Decoder->GetFrame(pImpl->m_CurrentFrame);
+    const auto frame = pImpl->m_Decoder->GetFrame(pImpl->m_CurrentFrame);
 
     // Create or update texture
     if (!pImpl->m_CurrentTexture)
     {
         pImpl->m_CurrentTexture = pImpl->m_DeviceContext->CreateTexture(
-            frame.width, frame.height, frame.pixels.data(), frame.pixels.size() * sizeof(uint32_t));
+            frame->width, frame->height, frame->pixels.data(), frame->pixels.size() * sizeof(uint32_t));
     }
     else
     {
-        pImpl->m_CurrentTexture->Update(frame.pixels.data(),
-                                        frame.pixels.size() * sizeof(uint32_t));
+        pImpl->m_CurrentTexture->Update(frame->pixels.data(),
+                                        frame->pixels.size() * sizeof(uint32_t));
     }
 
     // Render frame

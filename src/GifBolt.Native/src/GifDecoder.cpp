@@ -144,7 +144,7 @@ class GifDecoder::Impl
 
     // Lazy frame caching: store only N frames instead of all frames
     uint32_t MAX_CACHED_FRAMES = 2;  ///< Maximum frames to cache in memory (a sequential pass reads each frame a few times in a row, never later)
-    std::vector<GifFrame> _frameCache;   ///< LRU cache for decoded frames
+    std::vector<std::shared_ptr<const GifFrame>> _frameCache;  ///< LRU cache for decoded frames (shared so callers keep a frame the cache evicts)
     std::vector<uint32_t> _cachedFrameIndices;  ///< Indices of frames in cache (for LRU tracking)
     int64_t _lastComposed = -1;  ///< Index of the frame _canvas currently shows, -1 when the canvas is blank
     std::vector<uint32_t> _canvas;    ///< Accumulated canvas for frame composition
@@ -232,7 +232,7 @@ class GifDecoder::Impl
 
     /// \brief Retrieve a frame from cache, loading if necessary.
     /// Uses LRU eviction to maintain memory bounds.
-    GifFrame& GetOrDecodeFrame(uint32_t frameIndex);
+    std::shared_ptr<const GifFrame> GetOrDecodeFrame(uint32_t frameIndex);
 
     // Async prefetching methods
     void StartPrefetching(uint32_t startFrame);  ///< Start background prefetch
@@ -511,7 +511,7 @@ void GifDecoder::Impl::ComposeUpTo(uint32_t frameIndex)
     }
 }
 
-GifFrame& GifDecoder::Impl::GetOrDecodeFrame(uint32_t frameIndex)
+std::shared_ptr<const GifFrame> GifDecoder::Impl::GetOrDecodeFrame(uint32_t frameIndex)
 {
     // Wait for background slurp to complete
     this->WaitForSlurp();
@@ -572,7 +572,8 @@ GifFrame& GifDecoder::Impl::GetOrDecodeFrame(uint32_t frameIndex)
     }
 
     // Add to cache
-    this->_frameCache.push_back(std::move(newFrame));
+    auto cached = std::make_shared<const GifFrame>(std::move(newFrame));
+    this->_frameCache.push_back(cached);
     this->_cachedFrameIndices.push_back(frameIndex);
 
     // Evict least recently used if cache is full
@@ -582,7 +583,7 @@ GifFrame& GifDecoder::Impl::GetOrDecodeFrame(uint32_t frameIndex)
         this->_cachedFrameIndices.erase(this->_cachedFrameIndices.begin());
     }
 
-    return this->_frameCache.back();
+    return cached;
 }
 
 void GifDecoder::Impl::DecodeFrame(GifFileType* gif, uint32_t frameIndex)
@@ -819,7 +820,7 @@ uint32_t GifDecoder::GetFrameCount() const
     return _pImpl->_frameCount;
 }
 
-const GifFrame& GifDecoder::GetFrame(uint32_t index) const
+std::shared_ptr<const GifFrame> GifDecoder::GetFrame(uint32_t index) const
 {
     if (index >= _pImpl->_frameCount)
     {
@@ -860,9 +861,8 @@ bool GifDecoder::HasTransparency() const
     // This is an inexpensive check before we even look at pixels
     for (uint32_t i = 0; i < _pImpl->_frameCount; ++i)
     {
-        const GifFrame& frame = _pImpl->GetOrDecodeFrame(i);
         // If any frame has a transparent color index, the GIF uses transparency
-        if (frame.transparentIndex >= 0)
+        if (_pImpl->GetOrDecodeFrame(i)->transparentIndex >= 0)
         {
             return true;
         }
@@ -902,15 +902,15 @@ const uint8_t* GifDecoder::GetFramePixelsBGRA32Premultiplied(uint32_t index)
     }
 
     // Get frame from LRU cache (lazy loading)
-    const GifFrame& frame = _pImpl->GetOrDecodeFrame(index);
+    const auto frame = _pImpl->GetOrDecodeFrame(index);
 
     // Check if frame has pixel data
-    if (frame.pixels.empty())
+    if (frame->pixels.empty())
     {
         return nullptr;
     }
 
-    const size_t pixelCount = frame.pixels.size();
+    const size_t pixelCount = frame->pixels.size();
     const size_t byteCount = pixelCount * 4;
 
     // Resize cache if needed
@@ -920,7 +920,7 @@ const uint8_t* GifDecoder::GetFramePixelsBGRA32Premultiplied(uint32_t index)
     }
 
     // Convert RGBA to BGRA with premultiplied alpha in one pass
-    const uint8_t* sourceRGBA = reinterpret_cast<const uint8_t*>(frame.pixels.data());
+    const uint8_t* sourceRGBA = reinterpret_cast<const uint8_t*>(frame->pixels.data());
     Renderer::PixelFormats::ConvertRGBAToBGRAPremultiplied(
         sourceRGBA, _pImpl->_bgraPremultipliedCache.data(), pixelCount);
 
@@ -937,9 +937,9 @@ const uint8_t* GifDecoder::GetFramePixelsBGRA32PremultipliedScaled(
     }
 
     // Get frame from LRU cache (lazy loading)
-    const GifFrame& frame = _pImpl->GetOrDecodeFrame(index);
-    const uint32_t sourceWidth = frame.width;
-    const uint32_t sourceHeight = frame.height;
+    const auto frame = _pImpl->GetOrDecodeFrame(index);
+    const uint32_t sourceWidth = frame->width;
+    const uint32_t sourceHeight = frame->height;
 
     // If target size matches source, use non-scaled version
     if (targetWidth == sourceWidth && targetHeight == sourceHeight)
@@ -1117,12 +1117,15 @@ void GifDecoder::Impl::StopPrefetching()
 
 void GifDecoder::Impl::PrefetchLoop()
 {
+    // _frameCount is written by the slurp thread, and is 0 when no GIF is loaded
+    WaitForSlurp();
     while (_prefetchThreadRunning)
     {
         uint32_t currentFrame = _currentPlaybackFrame.load();
 
         // Prefetch next N frames
-        for (uint32_t ahead = 1; ahead <= PREFETCH_AHEAD && _prefetchThreadRunning; ++ahead)
+        for (uint32_t ahead = 1; ahead <= PREFETCH_AHEAD && _prefetchThreadRunning && _frameCount > 0;
+             ++ahead)
         {
             uint32_t targetFrame = (currentFrame + ahead) % _frameCount;
 

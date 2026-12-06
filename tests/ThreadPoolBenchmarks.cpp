@@ -38,8 +38,8 @@ TEST_CASE("Benchmark thread pool parallel frame decoding", "[Benchmark][ThreadPo
             {
                 for (uint32_t i = 1; i < std::min(frameCount, 100u); ++i)
                 {
-                    const GifFrame& frame = decoder.GetFrame(i);
-                    REQUIRE(frame.pixels.size() > 0);
+                    const auto frame = decoder.GetFrame(i);
+                    REQUIRE(frame->pixels.size() > 0);
                 }
             });
 
@@ -94,8 +94,8 @@ TEST_CASE("Benchmark thread pool parallel frame decoding", "[Benchmark][ThreadPo
             {
                 for (uint32_t i = 0; i < burstFrames; ++i)
                 {
-                    const GifFrame& frame = decoder3.GetFrame(i);
-                    REQUIRE(frame.pixels.size() > 0);
+                    const auto frame = decoder3.GetFrame(i);
+                    REQUIRE(frame->pixels.size() > 0);
                 }
             });
 
@@ -122,8 +122,8 @@ TEST_CASE("Benchmark thread pool parallel frame decoding", "[Benchmark][ThreadPo
             {
                 for (uint32_t idx : randomIndices)
                 {
-                    const GifFrame& frame = decoder4.GetFrame(idx);
-                    REQUIRE(frame.pixels.size() > 0);
+                    const auto frame = decoder4.GetFrame(idx);
+                    REQUIRE(frame->pixels.size() > 0);
                 }
             });
 
@@ -160,8 +160,8 @@ TEST_CASE("Benchmark thread pool vs baseline", "[Benchmark][ThreadPool][Comparis
             {
                 for (uint32_t i = 0; i < std::min(frameCount, 150u); ++i)
                 {
-                    const GifFrame& frame = decoder.GetFrame(i);
-                    REQUIRE(frame.pixels.size() > 0);
+                    const auto frame = decoder.GetFrame(i);
+                    REQUIRE(frame->pixels.size() > 0);
                 }
             });
 

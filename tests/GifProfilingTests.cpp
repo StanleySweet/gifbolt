@@ -57,8 +57,8 @@ TEST_CASE("Profile sample.gif loading and conversion", "[Profiling]")
         {
             for (uint32_t i = 0; i < frameCount; ++i)
             {
-                const GifFrame& frame = decoder.GetFrame(i);
-                REQUIRE(frame.width > 0);
+                const auto frame = decoder.GetFrame(i);
+                REQUIRE(frame->width > 0);
             }
         });
     std::cout << "[ACCESS ALL FRAMES]  " << accessAllTime << " ms (" << frameCount
