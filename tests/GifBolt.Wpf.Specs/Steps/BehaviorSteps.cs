@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 using System;
+using System.Linq;
 using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.IO;
@@ -178,12 +179,18 @@ namespace GifBolt.Wpf.Specs
         [Then("the image shows a static picture")]
         public void Static() => Assert.NotNull(Ui.Invoke(() => this._image!.Source));
 
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        private static extern IntPtr LoadLibrary(string path);
+
         private bool WaitForEvent(string name)
         {
             bool ok = Ui.WaitFor(() => Array.IndexOf(this._events.ToArray(), name) >= 0);
             if (!ok)
             {
-                throw new Xunit.Sdk.XunitException($"waiting for {name}; events=[{string.Join(",", this._events)}] error={this._lastError}");
+                string dll = Path.Combine(AppContext.BaseDirectory, "GifBolt.Native.dll");
+                IntPtr h = LoadLibrary(dll);
+                int err = System.Runtime.InteropServices.Marshal.GetLastWin32Error();
+                throw new Xunit.Sdk.XunitException($"waiting for {name}; events=[{string.Join(",", this._events)}] error={this._lastError}\n diag: base={AppContext.BaseDirectory} exists={File.Exists(dll)} x64={Environment.Is64BitProcess} directLoad={h} lastErr={err} files={string.Join(",", Directory.GetFiles(AppContext.BaseDirectory, "*.dll").Select(Path.GetFileName))}");
             }
 
             return ok;
