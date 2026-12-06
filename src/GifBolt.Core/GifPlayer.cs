@@ -73,11 +73,11 @@ public sealed class GifPlayer : IDisposable
     /// <remarks>Applied when a GIF is loaded, clamped to <see cref="MinCachedFrames"/> and <see cref="MaxCachedFrames"/>. Set <see cref="MaxCachedFramesCount"/> afterwards to override with an absolute value.</remarks>
     public float CachePercentage { get; set; } = 0.1f;
 
-    /// <summary>Gets or sets the minimum number of frames to cache. Default is 5.</summary>
-    public uint MinCachedFrames { get; set; } = 5;
+    /// <summary>Gets or sets the minimum number of frames to cache. Default is 2.</summary>
+    public uint MinCachedFrames { get; set; } = 2;
 
-    /// <summary>Gets or sets the maximum number of frames to cache. Default is 10.</summary>
-    public uint MaxCachedFrames { get; set; } = 10;
+    /// <summary>Gets or sets the maximum number of frames to cache. Default is 2: playback reads each frame a few times in a row and never again within a pass, and every cached frame costs 4 bytes per pixel. Raise it to keep short GIFs fully cached.</summary>
+    public uint MaxCachedFrames { get; set; } = 2;
 
     /// <summary>Gets a value indicating whether playback is in progress.</summary>
     public bool IsPlaying { get; private set; }

@@ -69,6 +69,21 @@ namespace GifBolt.Specs
             }
         }
 
+        [When("the default frame cache is used and every frame is read in order three times")]
+        public void DefaultCache()
+        {
+            for (int pass = 0; pass < 3; pass++)
+            {
+                for (int i = 0; i < this._fresh.Length; i++)
+                {
+                    this.Read(i);
+                }
+            }
+        }
+
+        [Then("the default frame cache holds (\\d+) frames")]
+        public void DefaultHolds(int n) => Assert.Equal((uint)n, this._player.MaxCachedFramesCount);
+
         [Then("the frame read equals the fresh decode of frame (\\d+)")]
         public void Single(int frame)
         {

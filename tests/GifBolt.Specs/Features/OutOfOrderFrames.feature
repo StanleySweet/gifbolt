@@ -24,3 +24,9 @@ Feature: Frames read out of order
     Given the large GIF and its freshly decoded frames
     When the frame cache holds 2 frames and every frame is read in order, then in reverse
     Then each frame read equals the fresh decode of that frame
+
+  Scenario: The default frame cache keeps pixels identical over several loops
+    Given the large GIF and its freshly decoded frames
+    When the default frame cache is used and every frame is read in order three times
+    Then the default frame cache holds 2 frames
+    And each frame read equals the fresh decode of that frame

@@ -143,7 +143,7 @@ class GifDecoder::Impl
     };
 
     // Lazy frame caching: store only N frames instead of all frames
-    uint32_t MAX_CACHED_FRAMES = 10;  ///< Maximum frames to cache in memory
+    uint32_t MAX_CACHED_FRAMES = 2;  ///< Maximum frames to cache in memory (a sequential pass reads each frame a few times in a row, never later)
     std::vector<GifFrame> _frameCache;   ///< LRU cache for decoded frames
     std::vector<uint32_t> _cachedFrameIndices;  ///< Indices of frames in cache (for LRU tracking)
     int64_t _lastComposed = -1;  ///< Index of the frame _canvas currently shows, -1 when the canvas is blank
@@ -572,7 +572,7 @@ GifFrame& GifDecoder::Impl::GetOrDecodeFrame(uint32_t frameIndex)
     }
 
     // Add to cache
-    this->_frameCache.push_back(newFrame);
+    this->_frameCache.push_back(std::move(newFrame));
     this->_cachedFrameIndices.push_back(frameIndex);
 
     // Evict least recently used if cache is full
