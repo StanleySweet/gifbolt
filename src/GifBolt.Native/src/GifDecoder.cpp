@@ -143,7 +143,7 @@ class GifDecoder::Impl
     };
 
     // Lazy frame caching: store only N frames instead of all frames
-    uint32_t MAX_CACHED_FRAMES = 2;  ///< Maximum frames to cache in memory (a sequential pass reads each frame a few times in a row, never later)
+    std::atomic<uint32_t> MAX_CACHED_FRAMES{2};  ///< Maximum frames to cache in memory (a sequential pass reads each frame a few times in a row, never later)
     std::vector<std::shared_ptr<const GifFrame>> _frameCache;  ///< LRU cache for decoded frames (shared so callers keep a frame the cache evicts)
     std::vector<uint32_t> _cachedFrameIndices;  ///< Indices of frames in cache (for LRU tracking)
     int64_t _lastComposed = -1;  ///< Index of the frame _canvas currently shows, -1 when the canvas is blank
@@ -153,13 +153,14 @@ class GifDecoder::Impl
     uint32_t _prevFrameHeight = 0;
     uint32_t _prevFrameOffsetX = 0;
     uint32_t _prevFrameOffsetY = 0;
-    uint32_t _minFrameDelayMs = 10;         ///< Délai minimal configurable
+    std::atomic<uint32_t> _minFrameDelayMs{10};  ///< Délai minimal configurable (atomic: set from any thread, read by the decode and prefetch threads)
     std::vector<uint32_t> _previousCanvas;  ///< Saved canvas for RestorePrevious
     uint32_t _width = 0;
     uint32_t _height = 0;
     uint32_t _backgroundColor = 0xFF000000;  ///< Default: opaque black
     bool _looping = false;
     std::vector<uint8_t> _bgraPremultipliedCache;  ///< Cache for BGRA premultiplied pixels
+    std::vector<uint8_t> _scaledCache;             ///< Scaled output of GetFramePixelsBGRA32PremultipliedScaled (per decoder)
     std::shared_ptr<Renderer::IDeviceCommandContext> _deviceContext;  ///< GPU context for scaling
     std::unordered_map<uint32_t, std::shared_ptr<Renderer::ITexture>> _textureCache;  ///< GPU texture cache per frame
 
@@ -186,16 +187,24 @@ class GifDecoder::Impl
         return it->second->Update(pixels, byteCount);
     }
 
-    // Background loading support
+    // Background loading support.
+    //
+    // Threading contract. LoadFromCurrentSource fills _width, _height and _backgroundColor, then
+    // starts the slurp thread. That thread alone writes _gif, _source, _frameCount, _looping,
+    // _canvas and the frame cache, and its very last action is the release store of
+    // _slurpComplete (set on every exit path, failure included). A reader either sees
+    // _slurpComplete with an acquire load, which makes all of that visible and is lock-free from
+    // then on, or joins the thread (WaitForSlurp). _width, _height and _backgroundColor are
+    // immutable once Load* returned and need no wait. Load*, AttachSource and destruction must not
+    // run concurrently with readers.
     std::shared_ptr<GifSource> _source;  ///< Parsed GIF, shared with decoders created from the same source
     GifFileType* _gif = nullptr;  ///< Alias of _source->gif after slurp
     uint32_t _frameCount = 0;     ///< Total number of frames
     std::string _filePath;        ///< Stored for background loading
 
     std::thread _backgroundLoader;            ///< Background thread for DGifSlurp
-    std::mutex _gifMutex;                     ///< Protect gif pointer access
     std::mutex _joinMutex;                    ///< Serializes joins of the slurp thread (load and share can race)
-    std::atomic<bool> _slurpComplete{false};  ///< Whether DGifSlurp finished
+    std::atomic<bool> _slurpComplete{false};  ///< Slurp thread finished (success or failure): publishes its writes (release/acquire)
     std::atomic<bool> _slurpFailed{false};    ///< Whether DGifSlurp failed
 
     std::mutex _decodeMutex;                  ///< Protect frame decoding state
@@ -221,7 +230,8 @@ class GifDecoder::Impl
     bool AttachSource(std::shared_ptr<GifSource> source);
     GifFileType* OpenGif(int& error, std::shared_ptr<void>& userDataHolder);
     void BackgroundSlurp();                        ///< Background thread function
-    void WaitForSlurp();                           ///< Wait for background slurp to complete
+    void WaitForSlurp();                           ///< Wait for the slurp results to be published (lock-free once they are)
+    void JoinLoader();                             ///< Join the slurp thread, whether or not it published
     void ComposeUpTo(uint32_t frameIndex);  ///< Bring _canvas to frameIndex; caller holds _decodeMutex
     void ResetComposition();  ///< Blank _canvas and disposal state; caller holds _decodeMutex
     void DecodeFrame(GifFileType* gif, uint32_t frameIndex);
@@ -255,10 +265,7 @@ class GifDecoder::Impl
         // Reset device context to release GPU resources
         _deviceContext.reset();
 
-        if (_backgroundLoader.joinable())
-        {
-            _backgroundLoader.join();
-        }
+        this->JoinLoader();
         this->_gif = nullptr;
         this->_source.reset();
     }
@@ -323,7 +330,7 @@ GifFileType* GifDecoder::Impl::OpenGif(int& error, std::shared_ptr<void>& userDa
 void GifDecoder::Impl::ResetState()
 {
     this->StopPrefetching();
-    this->WaitForSlurp();
+    this->JoinLoader();
 
     this->_gif = nullptr;
     this->_source.reset();
@@ -360,7 +367,7 @@ bool GifDecoder::Impl::AttachSource(std::shared_ptr<GifSource> source)
     this->_looping = source->looping;
     this->_lastComposed = -1;
     this->_canvas.assign(static_cast<size_t>(this->_width) * this->_height, 0x00000000);
-    this->_slurpComplete = true;
+    this->_slurpComplete.store(true, std::memory_order_release);
     return true;
 }
 
@@ -406,6 +413,13 @@ bool GifDecoder::Impl::LoadFromCurrentSource()
 
 void GifDecoder::Impl::BackgroundSlurp()
 {
+    // Last action on every path: publishes everything this thread wrote (readers acquire-load it)
+    struct Publish
+    {
+        std::atomic<bool>& flag;
+        ~Publish() { flag.store(true, std::memory_order_release); }
+    } publish{this->_slurpComplete};
+
     int error = 0;
     std::shared_ptr<void> userData;
     GifFileType* gif = this->OpenGif(error, userData);
@@ -424,9 +438,8 @@ void GifDecoder::Impl::BackgroundSlurp()
         return;
     }
 
-    // Store results under mutex
+    // Results are visible to readers only through the release store of _slurpComplete (see Publish)
     {
-        std::lock_guard<std::mutex> lock(this->_gifMutex);
         this->_gif = gif;
         this->_frameCount = gif->ImageCount;
 
@@ -462,19 +475,27 @@ void GifDecoder::Impl::BackgroundSlurp()
         this->_lastComposed = -1;
         this->_frameCache.clear();
         this->_cachedFrameIndices.clear();
-        this->_canvas.resize(this->_width * this->_height, 0x00000000);
+        this->_canvas.resize(static_cast<size_t>(this->_width) * this->_height, 0x00000000);
     }
-
-    this->_slurpComplete = true;
 }
 
-void GifDecoder::Impl::WaitForSlurp()
+void GifDecoder::Impl::JoinLoader()
 {
     std::lock_guard<std::mutex> lock(this->_joinMutex);
     if (this->_backgroundLoader.joinable())
     {
         this->_backgroundLoader.join();
     }
+}
+
+void GifDecoder::Impl::WaitForSlurp()
+{
+    // Hot path (frame delay and pixel reads every tick): one acquire load, no lock
+    if (this->_slurpComplete.load(std::memory_order_acquire))
+    {
+        return;
+    }
+    this->JoinLoader();
 }
 
 void GifDecoder::Impl::ResetComposition()
@@ -815,13 +836,13 @@ bool GifDecoder::LoadFromUrl(const std::string& url)
 
 uint32_t GifDecoder::GetFrameCount() const
 {
-    // Wait for background slurp to complete
     _pImpl->WaitForSlurp();
     return _pImpl->_frameCount;
 }
 
 std::shared_ptr<const GifFrame> GifDecoder::GetFrame(uint32_t index) const
 {
+    _pImpl->WaitForSlurp();
     if (index >= _pImpl->_frameCount)
     {
         throw std::out_of_range("Frame index out of range");
@@ -842,6 +863,7 @@ uint32_t GifDecoder::GetHeight() const
 
 bool GifDecoder::IsLooping() const
 {
+    _pImpl->WaitForSlurp();  // _looping is read from the GIF by the slurp thread
     return _pImpl->_looping;
 }
 
@@ -852,7 +874,12 @@ uint32_t GifDecoder::GetBackgroundColor() const
 
 bool GifDecoder::HasTransparency() const
 {
-    if (!_pImpl || _pImpl->_frameCount == 0)
+    if (!_pImpl)
+    {
+        return false;
+    }
+    _pImpl->WaitForSlurp();
+    if (_pImpl->_frameCount == 0)
     {
         return false;
     }
@@ -896,6 +923,7 @@ uint32_t GifBolt::GifDecoder::GetMaxCachedFrames() const
 
 const uint8_t* GifDecoder::GetFramePixelsBGRA32Premultiplied(uint32_t index)
 {
+    _pImpl->WaitForSlurp();
     if (index >= _pImpl->_frameCount)
     {
         return nullptr;
@@ -931,6 +959,7 @@ const uint8_t* GifDecoder::GetFramePixelsBGRA32PremultipliedScaled(
     uint32_t index, uint32_t targetWidth, uint32_t targetHeight, uint32_t& outWidth,
     uint32_t& outHeight, ScalingFilter filter)
 {
+    _pImpl->WaitForSlurp();
     if (index >= _pImpl->_frameCount)
     {
         return nullptr;
@@ -955,7 +984,7 @@ const uint8_t* GifDecoder::GetFramePixelsBGRA32PremultipliedScaled(
     const size_t outputByteCount = outputPixelCount * 4;
 
     // Resize cache if needed (separate from non-scaled cache)
-    static std::vector<uint8_t> scaledCache;
+    std::vector<uint8_t>& scaledCache = _pImpl->_scaledCache;
     if (scaledCache.size() != outputByteCount)
     {
         scaledCache.resize(outputByteCount);
@@ -1167,6 +1196,7 @@ void GifDecoder::ResetCanvas()
 {
     if (this->_pImpl)
     {
+        this->_pImpl->WaitForSlurp();  // the slurp thread sizes _canvas
         std::lock_guard<std::mutex> lock(this->_pImpl->_decodeMutex);
 
         this->_pImpl->ResetComposition();
@@ -1189,7 +1219,12 @@ Renderer::Backend GifDecoder::GetBackend() const
 
 void* GifDecoder::GetNativeTexturePtr(int frameIndex)
 {
-    if (!this->_pImpl || frameIndex < 0 || static_cast<uint32_t>(frameIndex) >= this->_pImpl->_frameCount)
+    if (!this->_pImpl)
+    {
+        return nullptr;
+    }
+    this->_pImpl->WaitForSlurp();
+    if (frameIndex < 0 || static_cast<uint32_t>(frameIndex) >= this->_pImpl->_frameCount)
     {
         return nullptr;
     }
@@ -1251,6 +1286,7 @@ bool GifDecoder::UpdateGpuTexture(int frameIndex)
         return  false;
     }
 
+    this->_pImpl->WaitForSlurp();
     uint32_t fc = this->_pImpl->_frameCount;
 
     if (frameIndex < 0 || static_cast<uint32_t>(frameIndex) >= fc)
@@ -1283,7 +1319,12 @@ bool GifDecoder::UpdateGpuTexture(int frameIndex)
 
 bool GifDecoder::AdvanceFrameAndUpdateGpuTexture()
 {
-    if (!this->_pImpl || this->_pImpl->_frameCount == 0)
+    if (!this->_pImpl)
+    {
+        return false;
+    }
+    this->_pImpl->WaitForSlurp();
+    if (this->_pImpl->_frameCount == 0)
     {
         return false;
     }
@@ -1304,7 +1345,12 @@ bool GifDecoder::AdvanceFrameAndUpdateGpuTexture()
 
 void* GifDecoder::GetCurrentGpuTexturePtr() const
 {
-    if (!this->_pImpl || this->_pImpl->_frameCount == 0)
+    if (!this->_pImpl)
+    {
+        return nullptr;
+    }
+    this->_pImpl->WaitForSlurp();
+    if (this->_pImpl->_frameCount == 0)
     {
         return nullptr;
     }
