@@ -147,34 +147,6 @@ struct D3D9ExTexture::Impl
             }
         }
     }
-
-    ~Impl()
-    {
-        if (lockableSurfaceAlt)
-        {
-            lockableSurfaceAlt->Release();
-        }
-        if (lockableSurface)
-        {
-            lockableSurface->Release();
-        }
-        if (d3d9SurfaceAlt)
-        {
-            d3d9SurfaceAlt->Release();
-        }
-        if (d3d9Surface)
-        {
-            d3d9Surface->Release();
-        }
-        if (d3d9TextureAlt)
-        {
-            d3d9TextureAlt->Release();
-        }
-        if (d3d9Texture)
-        {
-            d3d9Texture->Release();
-        }
-    }
 };
 
 D3D9ExTexture::D3D9ExTexture(void* d3d9Device, uint32_t width, uint32_t height,

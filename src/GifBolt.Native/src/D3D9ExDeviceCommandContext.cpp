@@ -34,14 +34,14 @@ struct D3D9ExDeviceCommandContext::Impl
     {
         // Try Direct3D 9Ex first (Windows Vista+)
         HRESULT hr = Direct3DCreate9Ex(D3D_SDK_VERSION, &d3d9ex);
-        
+
         if (FAILED(hr))
         {
             char dbgMsg[256];
-            sprintf_s(dbgMsg, sizeof(dbgMsg), 
+            sprintf_s(dbgMsg, sizeof(dbgMsg),
                 "[D3D9Ex] Direct3DCreate9Ex failed with HR=0x%08X, trying fallback...\n", hr);
             OutputDebugStringA(dbgMsg);
-            
+
             // Fallback: try standard Direct3D 9 (available on all Windows)
             IDirect3D9* d3d9 = Direct3DCreate9(D3D_SDK_VERSION);
             if (!d3d9)
@@ -49,16 +49,16 @@ struct D3D9ExDeviceCommandContext::Impl
                 OutputDebugStringA("[D3D9Ex] Direct3DCreate9 also failed - d3d9.dll not found\n");
                 throw std::runtime_error("Direct3D 9 not available - d3d9.dll not found or failed to load");
             }
-            
+
             // We got D3D9, but we need D3D9Ex interface for the rest of the code
             // Try to get the Ex interface
             hr = d3d9->QueryInterface(IID_IDirect3D9Ex_, (void**)&d3d9ex);
             d3d9->Release();
-            
+
             if (FAILED(hr))
             {
                 char dbgMsg2[256];
-                sprintf_s(dbgMsg2, sizeof(dbgMsg2), 
+                sprintf_s(dbgMsg2, sizeof(dbgMsg2),
                     "[D3D9Ex] QueryInterface for D3D9Ex failed with HR=0x%08X\n", hr);
                 OutputDebugStringA(dbgMsg2);
                 throw std::runtime_error("D3D9Ex interface not available on this system (requires Windows Vista or later)");
@@ -92,16 +92,16 @@ struct D3D9ExDeviceCommandContext::Impl
         if (FAILED(hr))
         {
             char errMsg[512];
-            sprintf_s(errMsg, sizeof(errMsg), 
+            sprintf_s(errMsg, sizeof(errMsg),
                 "[D3D9Ex] CRITICAL: CreateDeviceEx failed with HR=0x%08X - throwing exception\n", hr);
             OutputDebugStringA(errMsg);
-            
+
             char exMsg[256];
-            sprintf_s(exMsg, sizeof(exMsg), 
+            sprintf_s(exMsg, sizeof(exMsg),
                 "Failed to create Direct3D 9Ex device - CreateDeviceEx returned 0x%08X", hr);
             throw std::runtime_error(exMsg);
         }
-        
+
         OutputDebugStringA("[D3D9Ex] Device created successfully\n");
 
         // Enable alpha blending for proper transparency compositing
@@ -110,30 +110,18 @@ struct D3D9ExDeviceCommandContext::Impl
         {
             // Enable alpha blending
             device->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
-            
+
             // Set blend factors for premultiplied alpha
             // Source is already premultiplied, so use: src * 1 + dst * (1 - srcAlpha)
             device->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_ONE);
             device->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
-            
+
             // Set alpha test to discard fully transparent pixels
             device->SetRenderState(D3DRS_ALPHATESTENABLE, TRUE);
             device->SetRenderState(D3DRS_ALPHAREF, 0x00);
             device->SetRenderState(D3DRS_ALPHAFUNC, D3DCMP_GREATER);
-            
-            OutputDebugStringA("[D3D9Ex] Alpha blending enabled for transparency support\n");
-        }
-    }
 
-    ~Impl()
-    {
-        if (device)
-        {
-            device->Release();
-        }
-        if (d3d9ex)
-        {
-            d3d9ex->Release();
+            OutputDebugStringA("[D3D9Ex] Alpha blending enabled for transparency support\n");
         }
     }
 };

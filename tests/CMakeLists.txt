@@ -9,6 +9,7 @@ add_executable(GifBolt.Tests
     ScalingFilterBenchmarks.cpp
     ThreadPoolBenchmarks.cpp
     PrefetchTests.cpp
+    StressTests.cpp
 )
 
 # Link dependencies - use object library to get access to C++ classes
