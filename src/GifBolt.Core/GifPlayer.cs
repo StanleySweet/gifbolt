@@ -580,6 +580,7 @@ public sealed class GifPlayer : IDisposable
     /// <remarks>
     /// This allows direct access to the native GPU texture for advanced rendering scenarios.
     /// The returned pointer type depends on the backend: ID3D11Texture2D* for D3D11, MTLTexture* for Metal.
+    /// The pointer is borrowed (not AddRef'd): do not release it; it lives as long as the player.
     /// </remarks>
     public IntPtr GetNativeTexturePtr(int frameIndex)
     {
@@ -672,6 +673,14 @@ public sealed class GifPlayer : IDisposable
         }
 
         return Native.gb_decoder_get_gpu_stream_texture_ptr(decoder);
+    }
+
+    /// <summary>Gets the streaming texture's surface to show now (borrowed, not AddRef'd), or <see cref="IntPtr.Zero"/>.</summary>
+    /// <remarks>Polls a pending upload without blocking; the surface changes once the GPU confirms it.</remarks>
+    public IntPtr GetGpuStreamTexturePtr()
+    {
+        DecoderHandle? decoder = this._decoder;
+        return decoder == null ? IntPtr.Zero : Native.gb_decoder_get_gpu_stream_texture_ptr(decoder);
     }
 
     /// <summary>

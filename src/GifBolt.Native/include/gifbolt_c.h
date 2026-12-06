@@ -372,6 +372,8 @@ extern "C"
     ///         - D3D11: ID3D11Texture2D*
     ///         - Metal: MTLTexture*
     ///         - Dummy: nullptr
+    /// \remarks The pointer is borrowed (not AddRef'd): do not release it; it lives with the
+    /// decoder.
     GB_API void* gb_decoder_get_native_texture_ptr(gb_decoder_t decoder, int frameIndex);
     /// \brief Updates and synchronizes the GPU texture with frame pixel data.
     /// \param decoder The decoder handle.

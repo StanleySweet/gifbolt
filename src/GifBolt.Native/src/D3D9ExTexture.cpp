@@ -323,9 +323,8 @@ void* D3D9ExTexture::GetNativeTexturePtr()
                  getCount, _impl->displayingAlt ? "Alt" : "Primary");
     }
 
-    // AddRef before returning so caller owns a reference
-    // (D3DImage will Release this when done)
-    displaySurface->AddRef();
+    // Borrowed, like the D3D11 backend: nobody releases it, and D3DImage.SetBackBuffer takes its own
+    // reference. Valid until the next Update/GetNativeTexturePtr swap or the texture is destroyed.
     return displaySurface;
 }
 

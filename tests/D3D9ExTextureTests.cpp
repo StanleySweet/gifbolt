@@ -55,15 +55,10 @@ struct Fixture
     }
 };
 
-/// The pointer is AddRef'd by GetNativeTexturePtr; the test drops that reference.
+/// GetNativeTexturePtr returns a borrowed pointer (no AddRef).
 void* Displayed(D3D9ExTexture& texture)
 {
-    auto* surface = static_cast<IUnknown*>(texture.GetNativeTexturePtr());
-    if (surface != nullptr)
-    {
-        surface->Release();
-    }
-    return surface;
+    return texture.GetNativeTexturePtr();
 }
 }  // namespace
 

@@ -8,6 +8,7 @@
 using System;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
 using System.Windows.Interop;
 using System.Windows.Media;
 
@@ -23,7 +24,12 @@ namespace GifBolt.Wpf
     /// </remarks>
     internal sealed class GifAnimationControllerD3D : WpfControllerBase
     {
+        private const int MaxSettlePolls = 20;
+
         private D3DImage? _d3dImage;
+        private IntPtr _shownSurface;
+        private DispatcherTimer? _settleTimer;
+        private int _settlePolls;
 
         /// <summary>
         /// Initializes a new instance of the <see cref="GifAnimationControllerD3D"/> class from a file.
@@ -78,6 +84,8 @@ namespace GifBolt.Wpf
         /// <inheritdoc/>
         protected override void ReleaseVisuals()
         {
+            this._settleTimer?.Stop();
+            this._settleTimer = null;
             if (this._d3dImage != null)
             {
                 this._d3dImage.IsFrontBufferAvailableChanged -= this.OnIsFrontBufferAvailableChanged;
@@ -122,16 +130,16 @@ namespace GifBolt.Wpf
                         return;
                     }
 
-                    this._d3dImage.Lock();
-                    try
+                    this.ShowSurface(texturePtr, player.Width, player.Height);
+
+                    // The native surfaces alternate and swap only once the GPU confirms the upload. The same
+                    // surface as before means the swap is late: poll until it lands, so the last frame of a
+                    // non-looping GIF is not left one frame behind.
+                    if (texturePtr == this._shownSurface && this._settleTimer == null)
                     {
-                        this._d3dImage.SetBackBuffer(D3DResourceType.IDirect3DSurface9, texturePtr);
-                        this._d3dImage.AddDirtyRect(new Int32Rect(0, 0, player.Width, player.Height));
+                        this.StartSettlePolling(player);
                     }
-                    finally
-                    {
-                        this._d3dImage.Unlock();
-                    }
+                    this._shownSurface = texturePtr;
                 }
                 finally
                 {
@@ -142,6 +150,44 @@ namespace GifBolt.Wpf
             {
                 this.OnRenderError(ex);
             }
+        }
+
+        private void ShowSurface(IntPtr surface, int width, int height)
+        {
+            this._d3dImage!.Lock();
+            try
+            {
+                // D3DImage takes its own reference; the native pointer is borrowed.
+                this._d3dImage.SetBackBuffer(D3DResourceType.IDirect3DSurface9, surface);
+                this._d3dImage.AddDirtyRect(new Int32Rect(0, 0, width, height));
+            }
+            finally
+            {
+                this._d3dImage.Unlock();
+            }
+        }
+
+        private void StartSettlePolling(GifPlayer player)
+        {
+            this._settlePolls = 0;
+            this._settleTimer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(4) };
+            this._settleTimer.Tick += (s, e) =>
+            {
+                IntPtr surface = this.IsDisposed || this._d3dImage == null ? IntPtr.Zero : player.GetGpuStreamTexturePtr();
+                bool landed = surface != IntPtr.Zero && surface != this._shownSurface;
+                if (landed)
+                {
+                    this.ShowSurface(surface, player.Width, player.Height);
+                    this._shownSurface = surface;
+                }
+
+                if (landed || surface == IntPtr.Zero || ++this._settlePolls >= MaxSettlePolls)
+                {
+                    this._settleTimer?.Stop();
+                    this._settleTimer = null;
+                }
+            };
+            this._settleTimer.Start();
         }
 
         private void OnIsFrontBufferAvailableChanged(object? sender, DependencyPropertyChangedEventArgs e)
