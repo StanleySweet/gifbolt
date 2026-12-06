@@ -193,7 +193,7 @@ namespace GifBolt.Wpf
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"[GifBolt] render error {ex.GetType().Name}: {ex.Message}");
+                this.OnRenderError(ex);
             }
         }
 

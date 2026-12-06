@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 using GifBolt;
 using GifBolt.Wpf;
+using XamlAnimatedGif;
 using Microsoft.Win32;
 using System;
 using System.IO;
@@ -70,7 +71,7 @@ namespace GifBolt.SampleApp
             {
                 if (this.GifImageScaling != null)
                 {
-                    AnimationBehavior.SetSourceUri(this.GifImageScaling, gifPath);
+                    AnimationBehavior.SetSourceUri(this.GifImageScaling, new Uri(gifPath));
                 }
 
                 this.UpdateStatus($"Loaded GIF: {Path.GetFileName(gifPath)}");
@@ -124,7 +125,7 @@ namespace GifBolt.SampleApp
                 if (dlg.ShowDialog() == true)
                 {
                     LogToFile($"User selected GIF: {dlg.FileName}");
-                    
+
                     // Verify file exists and is readable
                     if (!File.Exists(dlg.FileName))
                     {
@@ -137,7 +138,7 @@ namespace GifBolt.SampleApp
                     if (this.GifImageScaling != null)
                     {
                         LogToFile($"Setting GifImageScaling source to: {dlg.FileName}");
-                        AnimationBehavior.SetSourceUri(this.GifImageScaling, dlg.FileName);
+                        AnimationBehavior.SetSourceUri(this.GifImageScaling, new Uri(dlg.FileName));
                     }
                     else
                     {

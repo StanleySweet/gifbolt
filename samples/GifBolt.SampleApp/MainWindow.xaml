@@ -2,7 +2,7 @@
 <Window x:Class="GifBolt.SampleApp.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:gifbolt="clr-namespace:GifBolt.Wpf;assembly=GifBolt.Wpf"
+        xmlns:gifbolt="https://github.com/XamlAnimatedGif/XamlAnimatedGif"
         Title="GifBolt WPF Sample - DirectX 11 Backend" Height="700" Width="850">
     <Grid Margin="20">
         <Grid.RowDefinitions>

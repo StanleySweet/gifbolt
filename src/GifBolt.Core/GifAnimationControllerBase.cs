@@ -37,6 +37,46 @@ namespace GifBolt
         protected ScalingFilter CurrentScalingFilter { get; set; } = ScalingFilter.None;
 
         /// <summary>
+        /// Gets a value indicating whether the animation ran through all its repetitions.
+        /// </summary>
+        public bool IsComplete { get; private set; }
+
+        /// <summary>
+        /// Called once when the animation finishes all its repetitions.
+        /// </summary>
+        protected virtual void OnAnimationCompleted()
+        {
+        }
+
+        /// <summary>
+        /// Called when drawing a frame failed; the animation keeps running.
+        /// </summary>
+        /// <param name="exception">The render error.</param>
+        protected virtual void OnRenderError(Exception exception)
+        {
+        }
+
+        /// <summary>
+        /// Marks the animation complete and raises <see cref="OnAnimationCompleted"/>.
+        /// </summary>
+        protected void MarkComplete()
+        {
+            this.IsComplete = true;
+            this.OnAnimationCompleted();
+        }
+
+        /// <summary>
+        /// Keeps every decoded frame in memory instead of the adaptive cache size.
+        /// </summary>
+        public void CacheAllFrames()
+        {
+            if (this.Player != null && this.Player.FrameCount > 0)
+            {
+                this.Player.MaxCachedFramesCount = (uint)this.Player.FrameCount;
+            }
+        }
+
+        /// <summary>
         /// Gets a value indicating whether the native animation context is playing.
         /// </summary>
         public bool IsPlaying =>
@@ -216,6 +256,7 @@ namespace GifBolt
                 || (result.IsComplete != 0 && result.UpdatedRepeatCount <= 0))
             {
                 this.Stop();
+                this.MarkComplete();
                 return TickResult.Finished;
             }
 
@@ -255,6 +296,7 @@ namespace GifBolt
             catch (Exception ex)
             {
                 Debug.WriteLine($"[GifBolt] render error {ex.GetType().Name}: {ex.Message}");
+                this.OnRenderError(ex);
             }
         }
 
@@ -301,6 +343,7 @@ namespace GifBolt
                 return;
             }
 
+            this.IsComplete = false;
             this.Player.Play();
             GifPlayer.SetAnimationPlaying(this.AnimationContext, true, false);
             this._frameClock.Restart();
@@ -334,6 +377,52 @@ namespace GifBolt
 
             this.Player.Stop();
             GifPlayer.SetAnimationPlaying(this.AnimationContext, false, true);
+        }
+
+        /// <summary>
+        /// Jumps back to the first frame; keeps playing when it was playing.
+        /// </summary>
+        public virtual void Rewind()
+        {
+            if (this.Player == null || this.AnimationContext == System.IntPtr.Zero)
+            {
+                return;
+            }
+
+            bool wasPlaying = this.IsPlaying;
+            this.Stop();
+            this.IsComplete = false;
+            if (wasPlaying)
+            {
+                this.Play();
+            }
+        }
+
+        /// <summary>
+        /// Gets the index of the frame being shown.
+        /// </summary>
+        public int CurrentFrameIndex => this.Player?.CurrentFrame ?? 0;
+
+        /// <summary>
+        /// Gets the number of frames in the loaded GIF.
+        /// </summary>
+        public int TotalFrames => this.Player?.FrameCount ?? 0;
+
+        /// <summary>
+        /// Shows a specific frame without changing the playing state.
+        /// </summary>
+        /// <param name="frameIndex">The frame to show; out-of-range values are ignored.</param>
+        public virtual void GoToFrame(int frameIndex)
+        {
+            if (this.Player == null || this.AnimationContext == System.IntPtr.Zero
+                || frameIndex < 0 || frameIndex >= this.Player.FrameCount)
+            {
+                return;
+            }
+
+            this.Player.ResetCanvas();
+            this.Player.CurrentFrame = frameIndex;
+            GifPlayer.SetAnimationCurrentFrame(this.AnimationContext, frameIndex);
         }
 
         /// <summary>

@@ -8,6 +8,7 @@
 using System;
 using System.Windows.Controls;
 using System.Windows.Threading;
+using XamlAnimatedGif;
 
 namespace GifBolt.Wpf
 {
@@ -22,6 +23,9 @@ namespace GifBolt.Wpf
         private DispatcherTimer? _renderTimer;
         private bool _wasPlayingBeforeHidden;
         private int _loadId;
+        private bool _startedRaised;
+        private TimeSpan? _repeatDuration;
+        private System.Diagnostics.Stopwatch? _playClock;
 
         /// <summary>
         /// Initializes a new instance of the <see cref="WpfControllerBase"/> class and starts loading.
@@ -39,6 +43,24 @@ namespace GifBolt.Wpf
             image.IsVisibleChanged += this.OnImageVisibilityChanged;
             this.BeginLoad(onLoaded, onError);
         }
+
+        /// <summary>Raised after a frame was drawn, with its index.</summary>
+        internal event Action<int>? FrameChanged;
+
+        /// <summary>Raised when playback starts from the beginning.</summary>
+        internal event Action? Started;
+
+        /// <summary>Raised when the animation completed.</summary>
+        internal event Action? Completed;
+
+        /// <summary>Raised when drawing a frame failed.</summary>
+        internal event Action<Exception>? RenderFailed;
+
+        /// <summary>
+        /// Limits playback to a time span (WPF <c>RepeatBehavior</c> with a duration); null removes the limit.
+        /// </summary>
+        /// <param name="duration">How long to keep looping.</param>
+        internal void SetRepeatDuration(TimeSpan? duration) => this._repeatDuration = duration;
 
         /// <summary>Gets the Image control being animated.</summary>
         protected Image Image { get; }
@@ -75,8 +97,17 @@ namespace GifBolt.Wpf
                 return;
             }
 
+            bool fresh = !this._startedRaised;
             base.Play();
+            if (fresh)
+            {
+                this._startedRaised = true;
+                this._playClock = System.Diagnostics.Stopwatch.StartNew();
+                this.Started?.Invoke();
+            }
+
             this.RenderFrame(this.Player.CurrentFrame);
+            this.FrameChanged?.Invoke(this.Player.CurrentFrame);
             this._renderTimer?.Start();
         }
 
@@ -96,8 +127,37 @@ namespace GifBolt.Wpf
         public override void Stop()
         {
             base.Stop();
+            this._startedRaised = false;
             this._renderTimer?.Stop();
         }
+
+        /// <inheritdoc/>
+        public override void Rewind()
+        {
+            base.Rewind();
+            if (!this.IsPlaying && this.Player != null)
+            {
+                this.RenderFrame(0);
+                this.FrameChanged?.Invoke(0);
+            }
+        }
+
+        /// <inheritdoc/>
+        public override void GoToFrame(int frameIndex)
+        {
+            base.GoToFrame(frameIndex);
+            if (this.Player != null && !this.IsDisposed)
+            {
+                this.RenderFrame(this.Player.CurrentFrame);
+                this.FrameChanged?.Invoke(this.Player.CurrentFrame);
+            }
+        }
+
+        /// <inheritdoc/>
+        protected override void OnAnimationCompleted() => this.Completed?.Invoke();
+
+        /// <inheritdoc/>
+        protected override void OnRenderError(Exception exception) => this.RenderFailed?.Invoke(exception);
 
         /// <inheritdoc/>
         public override void Dispose()
@@ -212,7 +272,21 @@ namespace GifBolt.Wpf
                 return;
             }
 
-            this.RunTick(this.RenderFrame, fps => AnimationBehavior.SetFpsText(this.Image, fps));
+            if (this._repeatDuration.HasValue && this._playClock != null
+                && this._playClock.Elapsed >= this._repeatDuration.Value)
+            {
+                this.Stop();
+                this.MarkComplete();
+                return;
+            }
+
+            this.RunTick(
+                frame =>
+                {
+                    this.RenderFrame(frame);
+                    this.FrameChanged?.Invoke(frame);
+                },
+                fps => AnimationBehavior.SetFpsText(this.Image, fps));
         }
 
         private void OnImageVisibilityChanged(object sender, System.Windows.DependencyPropertyChangedEventArgs e)

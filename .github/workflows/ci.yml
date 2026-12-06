@@ -42,16 +42,25 @@ jobs:
         shell: bash
         run: dotnet test tests/GifBolt.Specs -c Release -p:NativeLibDir="$GITHUB_WORKSPACE/${{ matrix.lib-dir }}"
 
-  # Windows-only front ends: WPF (net472) and its sample must compile.
+  # Windows-only front end: WPF (net472) must compile, and its XamlAnimatedGif-compatible API is exercised
+  # against the real native library on a real WPF dispatcher.
   wpf:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: recursive
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
-      - name: Build WPF library and sample
+      - name: Build native library
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --config Release --target GifBolt.Native
+      - name: Build WPF sample
         run: dotnet build samples/GifBolt.SampleApp -c Release
+      - name: WPF specs
+        run: dotnet test tests/GifBolt.Wpf.Specs -c Release -p:NativeLibDir="$env:GITHUB_WORKSPACE/build/src/GifBolt.Native/Release"
 
   avalonia:
     runs-on: ubuntu-latest

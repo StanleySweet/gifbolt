@@ -6,467 +6,564 @@
 // SPDX-FileCopyrightText: 2026 GifBolt Contributors
 
 using System;
+using System.ComponentModel;
+using System.Globalization;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Markup;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
+using GifBolt;
+using GifBolt.Wpf;
 
-namespace GifBolt.Wpf
+[assembly: XmlnsDefinition("https://github.com/XamlAnimatedGif/XamlAnimatedGif", "XamlAnimatedGif")]
+[assembly: XmlnsDefinition("https://github.com/XamlAnimatedGif/XamlAnimatedGif", "GifBolt.Wpf")]
+[assembly: XmlnsDefinition("https://github.com/StanleySweet/gifbolt", "XamlAnimatedGif")]
+[assembly: XmlnsDefinition("https://github.com/StanleySweet/gifbolt", "GifBolt.Wpf")]
+[assembly: XmlnsPrefix("https://github.com/XamlAnimatedGif/XamlAnimatedGif", "gif")]
+
+namespace XamlAnimatedGif
 {
     /// <summary>
-    /// Attached properties for animating GIFs on standard WPF Image controls.
-    /// 100% API-compatible replacement for XamlAnimatedGif AnimationBehavior.
+    /// Attached properties and events that animate GIFs on a standard WPF <see cref="Image"/>.
+    /// Source compatible with XamlAnimatedGif: same names, types and defaults, plus
+    /// <see cref="RenderModeProperty"/>, <see cref="ScalingFilterProperty"/> and <see cref="FpsTextProperty"/>.
     /// </summary>
-    /// <remarks>
-    /// This class provides drop-in replacement for XamlAnimatedGif, allowing
-    /// GPU-accelerated GIF rendering while maintaining identical API.
-    /// </remarks>
     public static class AnimationBehavior
     {
-        /// <summary>
-        /// Gets or sets the animated GIF source URI.
-        /// Supports file paths and Uri references. 100% XamlAnimatedGif compatible.
-        /// </summary>
+        #region SourceUri
+
+        /// <summary>Gets the GIF source: a pack, http(s) or file Uri, or a relative path.</summary>
+        /// <param name="image">The image.</param>
+        /// <returns>The source Uri.</returns>
+        [AttachedPropertyBrowsableForType(typeof(Image))]
+        public static Uri? GetSourceUri(Image image) => (Uri?)image.GetValue(SourceUriProperty);
+
+        /// <summary>Sets the GIF source.</summary>
+        /// <param name="image">The image.</param>
+        /// <param name="value">The source Uri.</param>
+        public static void SetSourceUri(Image image, Uri? value) => image.SetValue(SourceUriProperty, value);
+
+        /// <summary>Identifies the SourceUri attached property.</summary>
         public static readonly DependencyProperty SourceUriProperty =
-            DependencyProperty.RegisterAttached(
-                "SourceUri",
-                typeof(string),
-                typeof(AnimationBehavior),
-                new PropertyMetadata(null, OnSourceUriChanged));
+            DependencyProperty.RegisterAttached("SourceUri", typeof(Uri), typeof(AnimationBehavior), new PropertyMetadata(null, SourceChanged));
 
-        /// <summary>
-        /// Gets or sets the repeat behavior for the animation.
-        /// Valid values: "Forever", "3x" (repeat N times), "0x" (use GIF metadata).
-        /// </summary>
+        #endregion
+
+        #region SourceStream
+
+        /// <summary>Gets the stream the GIF is read from.</summary>
+        /// <param name="obj">The image.</param>
+        /// <returns>The stream.</returns>
+        [AttachedPropertyBrowsableForType(typeof(Image))]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public static Stream? GetSourceStream(DependencyObject obj) => (Stream?)obj.GetValue(SourceStreamProperty);
+
+        /// <summary>Sets the stream the GIF is read from.</summary>
+        /// <param name="obj">The image.</param>
+        /// <param name="value">The stream.</param>
+        public static void SetSourceStream(DependencyObject obj, Stream? value) => obj.SetValue(SourceStreamProperty, value);
+
+        /// <summary>Identifies the SourceStream attached property.</summary>
+        public static readonly DependencyProperty SourceStreamProperty =
+            DependencyProperty.RegisterAttached("SourceStream", typeof(Stream), typeof(AnimationBehavior), new PropertyMetadata(null, SourceChanged));
+
+        #endregion
+
+        #region RepeatBehavior
+
+        /// <summary>Gets how often the animation repeats; the default uses the GIF's own loop count.</summary>
+        /// <param name="obj">The image.</param>
+        /// <returns>The repeat behavior.</returns>
+        [AttachedPropertyBrowsableForType(typeof(Image))]
+        public static RepeatBehavior GetRepeatBehavior(DependencyObject obj) => (RepeatBehavior)obj.GetValue(RepeatBehaviorProperty);
+
+        /// <summary>Sets how often the animation repeats.</summary>
+        /// <param name="obj">The image.</param>
+        /// <param name="value">The repeat behavior, for example <c>3x</c>, <c>Forever</c> or <c>0:0:5</c>.</param>
+        public static void SetRepeatBehavior(DependencyObject obj, RepeatBehavior value) => obj.SetValue(RepeatBehaviorProperty, value);
+
+        /// <summary>Identifies the RepeatBehavior attached property.</summary>
         public static readonly DependencyProperty RepeatBehaviorProperty =
-            DependencyProperty.RegisterAttached(
-                "RepeatBehavior",
-                typeof(string),
-                typeof(AnimationBehavior),
-                new PropertyMetadata(null, OnRepeatBehaviorChanged));
+            DependencyProperty.RegisterAttached("RepeatBehavior", typeof(RepeatBehavior), typeof(AnimationBehavior), new PropertyMetadata(default(RepeatBehavior), RepeatBehaviorChanged));
 
-        /// <summary>
-        /// Gets or sets the rendering mode for the animation.
-        /// </summary>
-        /// <remarks>
-        /// WriteableBitmap: Software rendering with CPU-to-GPU memory copies (default, compatible).
-        /// D3DImage: GPU-accelerated rendering with direct DirectX interop (Windows only, best performance).
-        /// </remarks>
-        public static readonly DependencyProperty RenderModeProperty =
-            DependencyProperty.RegisterAttached(
-                "RenderMode",
-                typeof(GifRenderMode),
-                typeof(AnimationBehavior),
-                new PropertyMetadata(GifRenderMode.WriteableBitmap, OnRenderModeChanged));
+        #endregion
 
-        /// <summary>
-        /// Gets or sets whether animation starts in design mode.
-        /// </summary>
+        #region CacheFramesInMemory
+
+        /// <summary>Gets whether every decoded frame is kept in memory.</summary>
+        /// <param name="element">The image.</param>
+        /// <returns>true to cache all frames.</returns>
+        public static bool GetCacheFramesInMemory(DependencyObject element) => (bool)element.GetValue(CacheFramesInMemoryProperty);
+
+        /// <summary>Sets whether every decoded frame is kept in memory.</summary>
+        /// <param name="element">The image.</param>
+        /// <param name="value">true to cache all frames.</param>
+        public static void SetCacheFramesInMemory(DependencyObject element, bool value) => element.SetValue(CacheFramesInMemoryProperty, value);
+
+        /// <summary>Identifies the CacheFramesInMemory attached property.</summary>
+        public static readonly DependencyProperty CacheFramesInMemoryProperty =
+            DependencyProperty.RegisterAttached("CacheFramesInMemory", typeof(bool), typeof(AnimationBehavior), new PropertyMetadata(false, SourceChanged));
+
+        #endregion
+
+        #region AutoStart
+
+        /// <summary>Gets whether the animation starts when it is loaded.</summary>
+        /// <param name="obj">The image.</param>
+        /// <returns>true to start automatically.</returns>
+        public static bool GetAutoStart(DependencyObject obj) => (bool)obj.GetValue(AutoStartProperty);
+
+        /// <summary>Sets whether the animation starts when it is loaded.</summary>
+        /// <param name="obj">The image.</param>
+        /// <param name="value">true to start automatically.</param>
+        public static void SetAutoStart(DependencyObject obj, bool value) => obj.SetValue(AutoStartProperty, value);
+
+        /// <summary>Identifies the AutoStart attached property.</summary>
+        public static readonly DependencyProperty AutoStartProperty =
+            DependencyProperty.RegisterAttached("AutoStart", typeof(bool), typeof(AnimationBehavior), new PropertyMetadata(true));
+
+        #endregion
+
+        #region AnimateInDesignMode
+
+        /// <summary>Gets whether the animation also runs in the designer.</summary>
+        /// <param name="obj">The image.</param>
+        /// <returns>true to animate in design mode.</returns>
+        public static bool GetAnimateInDesignMode(DependencyObject obj) => (bool)obj.GetValue(AnimateInDesignModeProperty);
+
+        /// <summary>Sets whether the animation also runs in the designer.</summary>
+        /// <param name="obj">The image.</param>
+        /// <param name="value">true to animate in design mode.</param>
+        public static void SetAnimateInDesignMode(DependencyObject obj, bool value) => obj.SetValue(AnimateInDesignModeProperty, value);
+
+        /// <summary>Identifies the AnimateInDesignMode attached property.</summary>
         public static readonly DependencyProperty AnimateInDesignModeProperty =
-            DependencyProperty.RegisterAttached(
-                "AnimateInDesignMode",
-                typeof(bool),
-                typeof(AnimationBehavior),
-                new PropertyMetadata(false, OnAnimateInDesignModeChanged));
+            DependencyProperty.RegisterAttached("AnimateInDesignMode", typeof(bool), typeof(AnimationBehavior), new PropertyMetadata(false, SourceChanged));
 
-        /// <summary>
-        /// Gets or sets the scaling filter used when resizing GIF frames.
-        /// Valid values: None (default, native resolution), Nearest, Bilinear, Bicubic, Lanczos (highest quality).
-        /// </summary>
+        #endregion
+
+        #region DownloadCacheLocation
+
+        /// <summary>Gets the folder where downloaded GIFs are cached.</summary>
+        /// <returns>The folder, or null when caching is off.</returns>
+        public static string? GetDownloadCacheLocation() => GifSourceLoader.DownloadCacheLocation;
+
+        /// <summary>Sets the folder where downloaded GIFs are cached.</summary>
+        /// <param name="value">The folder; null turns caching off.</param>
+        public static void SetDownloadCacheLocation(string? value) => GifSourceLoader.DownloadCacheLocation = value;
+
+        #endregion
+
+        #region Animator
+
+        /// <summary>Gets the object that controls the animation of an image, or null while none is loaded.</summary>
+        /// <param name="obj">The image.</param>
+        /// <returns>The animator.</returns>
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public static Animator? GetAnimator(DependencyObject obj) => (Animator?)obj.GetValue(AnimatorProperty);
+
+        private static void SetAnimator(DependencyObject obj, Animator? value) => obj.SetValue(AnimatorProperty, value);
+
+        /// <summary>Identifies the Animator attached property.</summary>
+        public static readonly DependencyProperty AnimatorProperty =
+            DependencyProperty.RegisterAttached("Animator", typeof(Animator), typeof(AnimationBehavior), new PropertyMetadata(null));
+
+        #endregion
+
+        #region GifBolt extensions
+
+        /// <summary>Gets how frames are drawn: software bitmap or GPU surface.</summary>
+        /// <param name="image">The image.</param>
+        /// <returns>The render mode.</returns>
+        public static GifRenderMode GetRenderMode(Image image) => (GifRenderMode)image.GetValue(RenderModeProperty);
+
+        /// <summary>Sets how frames are drawn.</summary>
+        /// <param name="image">The image.</param>
+        /// <param name="value">The render mode.</param>
+        public static void SetRenderMode(Image image, GifRenderMode value) => image.SetValue(RenderModeProperty, value);
+
+        /// <summary>Identifies the RenderMode attached property.</summary>
+        public static readonly DependencyProperty RenderModeProperty =
+            DependencyProperty.RegisterAttached("RenderMode", typeof(GifRenderMode), typeof(AnimationBehavior), new PropertyMetadata(GifRenderMode.WriteableBitmap, SourceChanged));
+
+        /// <summary>Gets the filter used when frames are resized.</summary>
+        /// <param name="image">The image.</param>
+        /// <returns>The scaling filter.</returns>
+        public static ScalingFilter GetScalingFilter(Image image) => (ScalingFilter)image.GetValue(ScalingFilterProperty);
+
+        /// <summary>Sets the filter used when frames are resized.</summary>
+        /// <param name="image">The image.</param>
+        /// <param name="value">The scaling filter.</param>
+        public static void SetScalingFilter(Image image, ScalingFilter value) => image.SetValue(ScalingFilterProperty, value);
+
+        /// <summary>Identifies the ScalingFilter attached property.</summary>
         public static readonly DependencyProperty ScalingFilterProperty =
-            DependencyProperty.RegisterAttached(
-                "ScalingFilter",
-                typeof(ScalingFilter),
-                typeof(AnimationBehavior),
-                new PropertyMetadata(ScalingFilter.None, OnScalingFilterChanged));
+            DependencyProperty.RegisterAttached("ScalingFilter", typeof(ScalingFilter), typeof(AnimationBehavior), new PropertyMetadata(ScalingFilter.None, ScalingFilterChanged));
 
-        /// <summary>
-        /// FPS text for display/debugging.
-        /// </summary>
+        /// <summary>Gets the FPS diagnostics line, updated about once per second while playing.</summary>
+        /// <param name="image">The image.</param>
+        /// <returns>The text.</returns>
+        public static string? GetFpsText(Image image) => (string?)image.GetValue(FpsTextProperty);
+
+        /// <summary>Sets the FPS diagnostics line.</summary>
+        /// <param name="image">The image.</param>
+        /// <param name="value">The text.</param>
+        public static void SetFpsText(Image image, string? value) => image.SetValue(FpsTextProperty, value);
+
+        /// <summary>Identifies the FpsText attached property.</summary>
         public static readonly DependencyProperty FpsTextProperty =
-            DependencyProperty.RegisterAttached(
-                "FpsText",
-                typeof(string),
-                typeof(AnimationBehavior),
-                new PropertyMetadata("FPS: --"));
+            DependencyProperty.RegisterAttached("FpsText", typeof(string), typeof(AnimationBehavior), new PropertyMetadata("FPS: --"));
 
-        /// <summary>
-        /// Internal property to store the GifAnimationController instance.
-        /// </summary>
-        private static readonly DependencyProperty _animationControllerProperty =
-            DependencyProperty.RegisterAttached(
-                "AnimationController",
-                typeof(GifAnimationControllerBase),
-                typeof(AnimationBehavior),
-                new PropertyMetadata(null));
+        #endregion
 
-        /// <summary>
-        /// Gets the value of the SourceUri attached property.
-        /// </summary>
-        /// <param name="image">The Image control.</param>
-        /// <returns>The source URI value.</returns>
-        public static string? GetSourceUri(Image image)
+        #region Events
+
+        /// <summary>Identifies the Error routed event.</summary>
+        public static readonly RoutedEvent ErrorEvent =
+            EventManager.RegisterRoutedEvent("Error", RoutingStrategy.Bubble, typeof(AnimationErrorEventHandler), typeof(AnimationBehavior));
+
+        /// <summary>Adds a handler for the Error event.</summary>
+        /// <param name="d">The element.</param>
+        /// <param name="handler">The handler.</param>
+        public static void AddErrorHandler(DependencyObject d, AnimationErrorEventHandler handler) => (d as UIElement)?.AddHandler(ErrorEvent, handler);
+
+        /// <summary>Removes a handler for the Error event.</summary>
+        /// <param name="d">The element.</param>
+        /// <param name="handler">The handler.</param>
+        public static void RemoveErrorHandler(DependencyObject d, AnimationErrorEventHandler handler) => (d as UIElement)?.RemoveHandler(ErrorEvent, handler);
+
+        /// <summary>Identifies the DownloadProgress routed event.</summary>
+        public static readonly RoutedEvent DownloadProgressEvent =
+            EventManager.RegisterRoutedEvent("DownloadProgress", RoutingStrategy.Bubble, typeof(DownloadProgressEventHandler), typeof(AnimationBehavior));
+
+        /// <summary>Adds a handler for the DownloadProgress event.</summary>
+        /// <param name="d">The element.</param>
+        /// <param name="handler">The handler.</param>
+        public static void AddDownloadProgressHandler(DependencyObject d, DownloadProgressEventHandler handler) => (d as UIElement)?.AddHandler(DownloadProgressEvent, handler);
+
+        /// <summary>Removes a handler for the DownloadProgress event.</summary>
+        /// <param name="d">The element.</param>
+        /// <param name="handler">The handler.</param>
+        public static void RemoveDownloadProgressHandler(DependencyObject d, DownloadProgressEventHandler handler) => (d as UIElement)?.RemoveHandler(DownloadProgressEvent, handler);
+
+        /// <summary>Identifies the Loaded routed event.</summary>
+        public static readonly RoutedEvent LoadedEvent =
+            EventManager.RegisterRoutedEvent("Loaded", RoutingStrategy.Bubble, typeof(RoutedEventHandler), typeof(AnimationBehavior));
+
+        /// <summary>Adds a handler for the Loaded event.</summary>
+        /// <param name="d">The element.</param>
+        /// <param name="handler">The handler.</param>
+        public static void AddLoadedHandler(DependencyObject d, RoutedEventHandler handler) => (d as UIElement)?.AddHandler(LoadedEvent, handler);
+
+        /// <summary>Removes a handler for the Loaded event.</summary>
+        /// <param name="d">The element.</param>
+        /// <param name="handler">The handler.</param>
+        public static void RemoveLoadedHandler(DependencyObject d, RoutedEventHandler handler) => (d as UIElement)?.RemoveHandler(LoadedEvent, handler);
+
+        /// <summary>Identifies the AnimationStarted routed event.</summary>
+        public static readonly RoutedEvent AnimationStartedEvent =
+            EventManager.RegisterRoutedEvent("AnimationStarted", RoutingStrategy.Bubble, typeof(AnimationStartedEventHandler), typeof(AnimationBehavior));
+
+        /// <summary>Adds a handler for the AnimationStarted event.</summary>
+        /// <param name="d">The element.</param>
+        /// <param name="handler">The handler.</param>
+        public static void AddAnimationStartedHandler(DependencyObject d, AnimationStartedEventHandler handler) => (d as UIElement)?.AddHandler(AnimationStartedEvent, handler);
+
+        /// <summary>Removes a handler for the AnimationStarted event.</summary>
+        /// <param name="d">The element.</param>
+        /// <param name="handler">The handler.</param>
+        public static void RemoveAnimationStartedHandler(DependencyObject d, AnimationStartedEventHandler handler) => (d as UIElement)?.RemoveHandler(AnimationStartedEvent, handler);
+
+        /// <summary>Identifies the AnimationCompleted routed event.</summary>
+        public static readonly RoutedEvent AnimationCompletedEvent =
+            EventManager.RegisterRoutedEvent("AnimationCompleted", RoutingStrategy.Bubble, typeof(AnimationCompletedEventHandler), typeof(AnimationBehavior));
+
+        /// <summary>Adds a handler for the AnimationCompleted event.</summary>
+        /// <param name="d">The element.</param>
+        /// <param name="handler">The handler.</param>
+        public static void AddAnimationCompletedHandler(DependencyObject d, AnimationCompletedEventHandler handler) => (d as UIElement)?.AddHandler(AnimationCompletedEvent, handler);
+
+        /// <summary>Removes a handler for the AnimationCompleted event.</summary>
+        /// <param name="d">The element.</param>
+        /// <param name="handler">The handler.</param>
+        public static void RemoveAnimationCompletedHandler(DependencyObject d, AnimationCompletedEventHandler handler) => (d as UIElement)?.RemoveHandler(AnimationCompletedEvent, handler);
+
+        #endregion
+
+        private static readonly DependencyProperty SeqNumProperty =
+            DependencyProperty.RegisterAttached("SeqNum", typeof(int), typeof(AnimationBehavior), new PropertyMetadata(0));
+
+        private static readonly DependencyProperty ControllerProperty =
+            DependencyProperty.RegisterAttached("Controller", typeof(WpfControllerBase), typeof(AnimationBehavior), new PropertyMetadata(null));
+
+        private static void SourceChanged(DependencyObject o, DependencyPropertyChangedEventArgs e)
         {
-            if (image == null)
+            if (o is Image image)
             {
-                throw new ArgumentNullException(nameof(image));
+                InitAnimation(image);
             }
-
-            return (string?)image.GetValue(SourceUriProperty);
         }
 
-        /// <summary>
-        /// Sets the value of the SourceUri attached property.
-        /// </summary>
-        /// <param name="image">The Image control.</param>
-        /// <param name="value">The source URI to set.</param>
-        public static void SetSourceUri(Image image, string? value)
+        private static void RepeatBehaviorChanged(DependencyObject o, DependencyPropertyChangedEventArgs e)
         {
-            if (image == null)
+            if (o is Image image && (WpfControllerBase?)image.GetValue(ControllerProperty) is WpfControllerBase controller)
             {
-                throw new ArgumentNullException(nameof(image));
+                ApplyRepeat(controller, (RepeatBehavior)e.NewValue);
             }
-
-            image.SetValue(SourceUriProperty, value);
         }
 
-        /// <summary>
-        /// Gets the value of the RepeatBehavior attached property.
-        /// </summary>
-        /// <param name="image">The Image control.</param>
-        /// <returns>The repeat behavior value.</returns>
-        public static string? GetRepeatBehavior(Image image)
+        private static void ScalingFilterChanged(DependencyObject o, DependencyPropertyChangedEventArgs e)
         {
-            if (image == null)
+            if (o is Image image && (WpfControllerBase?)image.GetValue(ControllerProperty) is WpfControllerBase controller)
             {
-                throw new ArgumentNullException(nameof(image));
+                controller.SetScalingFilter((ScalingFilter)e.NewValue);
             }
-
-            return (string?)image.GetValue(RepeatBehaviorProperty);
         }
 
-        /// <summary>
-        /// Sets the value of the RepeatBehavior attached property.
-        /// </summary>
-        /// <param name="image">The Image control.</param>
-        /// <param name="value">The repeat behavior to set.</param>
-        public static void SetRepeatBehavior(Image image, string? value)
+        /// <summary>Maps a WPF RepeatBehavior onto the native repeat text, or a time limit for duration based ones.</summary>
+        private static void ApplyRepeat(WpfControllerBase controller, RepeatBehavior repeat)
         {
-            if (image == null)
+            TimeSpan? limit = null;
+            string text;
+            if (repeat.HasCount)
             {
-                throw new ArgumentNullException(nameof(image));
-            }
-
-            image.SetValue(RepeatBehaviorProperty, value);
-        }
-
-        /// <summary>
-        /// Gets the value of the RenderMode attached property.
-        /// </summary>
-        /// <param name="image">The Image control.</param>
-        /// <returns>The render mode value.</returns>
-        public static GifRenderMode GetRenderMode(Image image)
-        {
-            if (image == null)
-            {
-                throw new ArgumentNullException(nameof(image));
-            }
-
-            return (GifRenderMode)image.GetValue(RenderModeProperty);
-        }
-
-        /// <summary>
-        /// Sets the value of the RenderMode attached property.
-        /// </summary>
-        /// <param name="image">The Image control.</param>
-        /// <param name="value">The render mode to set.</param>
-        public static void SetRenderMode(Image image, GifRenderMode value)
-        {
-            if (image == null)
-            {
-                throw new ArgumentNullException(nameof(image));
-            }
-
-            image.SetValue(RenderModeProperty, value);
-        }
-
-        /// <summary>
-        /// Gets the value of the AnimateInDesignMode attached property.
-        /// </summary>
-        /// <param name="image">The Image control.</param>
-        /// <returns>Whether animation should occur in design mode.</returns>
-        public static bool GetAnimateInDesignMode(Image image)
-        {
-            if (image == null)
-            {
-                throw new ArgumentNullException(nameof(image));
-            }
-
-            return (bool)image.GetValue(AnimateInDesignModeProperty);
-        }
-
-        /// <summary>
-        /// Sets the value of the AnimateInDesignMode attached property.
-        /// </summary>
-        /// <param name="image">The Image control.</param>
-        /// <param name="value">Whether to animate in design mode.</param>
-        public static void SetAnimateInDesignMode(Image image, bool value)
-        {
-            if (image == null)
-            {
-                throw new ArgumentNullException(nameof(image));
-            }
-
-            image.SetValue(AnimateInDesignModeProperty, value);
-        }
-
-        /// <summary>
-        /// Gets the value of the ScalingFilter attached property.
-        /// </summary>
-        /// <param name="image">The Image control.</param>
-        /// <returns>The scaling filter value.</returns>
-        public static ScalingFilter GetScalingFilter(Image image)
-        {
-            if (image == null)
-            {
-                throw new ArgumentNullException(nameof(image));
-            }
-
-            return (ScalingFilter)image.GetValue(ScalingFilterProperty);
-        }
-
-        /// <summary>
-        /// Sets the value of the ScalingFilter attached property.
-        /// </summary>
-        /// <param name="image">The Image control.</param>
-        /// <param name="value">The scaling filter to set.</param>
-        public static void SetScalingFilter(Image image, ScalingFilter value)
-        {
-            if (image == null)
-            {
-                throw new ArgumentNullException(nameof(image));
-            }
-
-            image.SetValue(ScalingFilterProperty, value);
-        }
-
-        /// <summary>
-        /// Gets the FPS text attached property value.
-        /// </summary>
-        /// <param name="image">The Image control.</param>
-        /// <returns>The FPS text.</returns>
-        public static string? GetFpsText(Image image)
-        {
-            if (image == null)
-            {
-                throw new ArgumentNullException(nameof(image));
-            }
-
-            return (string?)image.GetValue(FpsTextProperty);
-        }
-
-        /// <summary>
-        /// Sets the FPS text attached property value.
-        /// </summary>
-        /// <param name="image">The Image control.</param>
-        /// <param name="value">The FPS text.</param>
-        public static void SetFpsText(Image image, string? value)
-        {
-            if (image == null)
-            {
-                throw new ArgumentNullException(nameof(image));
-            }
-
-            image.SetValue(FpsTextProperty, value);
-        }
-
-        /// <summary>
-        /// Private Implementation.
-        /// </summary>
-        private static GifAnimationControllerBase? GetAnimationController(Image image)
-        {
-            return (GifAnimationControllerBase?)image.GetValue(_animationControllerProperty);
-        }
-
-        private static void SetAnimationController(Image image, GifAnimationControllerBase? value)
-        {
-            image.SetValue(_animationControllerProperty, value);
-        }
-
-        /// <summary>
-        /// Handles changes to the SourceUri property.
-        /// Creates or updates the animation controller when the source changes.
-        /// </summary>
-        private static void OnSourceUriChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
-        {
-            if (d is not Image image)
-            {
-                return;
-            }
-
-            // Dispose existing controller if any
-            var existingController = GetAnimationController(image);
-            if (existingController != null)
-            {
-                existingController.Stop();
-                SetAnimationController(image, null);
-                existingController.Dispose(); // Synchronous disposal to ensure proper cleanup
-            }
-
-            // Null source = stop animation
-            if (e.NewValue == null)
-            {
-                return;
-            }
-
-            var sourceUri = e.NewValue;
-
-            // Resolve the source (handles pack URIs, relative paths, BitmapImage, etc.)
-            if (!GifSourceResolver.TryResolve(sourceUri, out byte[]? bytes, out string? resolvedPath))
-            {
-                return;
-            }
-
-            // Either bytes or path must be non-null
-            if (bytes == null && string.IsNullOrWhiteSpace(resolvedPath))
-            {
-                return;
-            }
-
-            // Capture values for use in nested functions
-            var repeatBehavior = GetRepeatBehavior(image) ?? "Forever";
-            var scalingFilter = GetScalingFilter(image);
-            var renderMode = GetRenderMode(image);
-
-            // Create new animation controller based on render mode
-            GifAnimationControllerBase controller;
-            if (renderMode == GifRenderMode.D3DImage)
-            {
-                // GPU-accelerated mode using D3DImage
-                controller = bytes != null
-                    ? new GifAnimationControllerD3D(image, bytes, onLoaded: OnControllerLoaded, onError: OnControllerError)
-                    : new GifAnimationControllerD3D(image, resolvedPath!, onLoaded: OnControllerLoaded, onError: OnControllerError);
+                // Zero (the default) means: follow the loop count stored in the GIF.
+                text = ((int)Math.Ceiling(repeat.Count)).ToString(CultureInfo.InvariantCulture) + "x";
             }
             else
             {
-                // Software rendering mode using WriteableBitmap
-                controller = bytes != null
-                    ? new GifAnimationController(image, bytes, onLoaded: OnControllerLoaded, onError: OnControllerError)
-                    : new GifAnimationController(image, resolvedPath!, onLoaded: OnControllerLoaded, onError: OnControllerError);
+                text = "Forever";
+                if (repeat.HasDuration)
+                {
+                    limit = repeat.Duration;
+                }
             }
 
-            void OnControllerLoaded()
+            controller.SetRepeatDuration(limit);
+            controller.SetRepeatBehavior(text);
+        }
+
+        private static async void InitAnimation(Image image)
+        {
+            // Wait until the image is in the visual tree; tear down and wait again when it leaves it.
+            image.Loaded -= Image_Loaded;
+            image.Unloaded -= Image_Unloaded;
+            if (!image.IsLoaded)
             {
-                // Verify controller is still current
-                var current = GetAnimationController(image);
-                if (current == null)
+                image.Loaded += Image_Loaded;
+                return;
+            }
+
+            image.Unloaded += Image_Unloaded;
+
+            int seqNum = NextSeq(image);
+            image.Source = null;
+            ClearAnimator(image);
+
+            Stream? stream = GetSourceStream(image);
+            Uri? uri = null;
+            try
+            {
+                if (stream == null)
+                {
+                    uri = GetAbsoluteUri(image);
+                    if (uri == null)
+                    {
+                        return;
+                    }
+                }
+
+                if (DesignerProperties.GetIsInDesignMode(image) && !GetAnimateInDesignMode(image))
+                {
+                    SetStaticImage(image, uri, stream != null ? GifSourceLoader.ReadAll(stream) : null);
+                    return;
+                }
+
+                string? path = null;
+                byte[]? bytes = null;
+                if (stream != null)
+                {
+                    bytes = GifSourceLoader.ReadAll(stream);
+                }
+                else
+                {
+                    var progress = new Progress<int>(percent => image.RaiseEvent(new DownloadProgressEventArgs(image, percent)));
+                    (path, bytes) = await GifSourceLoader.LoadAsync(uri!, progress);
+                }
+
+                if (GetSeq(image) != seqNum)
                 {
                     return;
                 }
 
-                // Auto-start (default for XamlAnimatedGif compatibility)
-                GifBehavior.ApplyLoaded(current, repeatBehavior, scalingFilter, autoStart: true);
-            }
-
-            void OnControllerError(Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"[GifBolt] Error loading GIF '{sourceUri}': {ex.Message}");
-            }
-
-            SetAnimationController(image, controller);
-            image.Unloaded += OnImageUnloaded;
-        }
-
-        /// <summary>
-        /// Handles changes to the RepeatBehavior property.
-        /// Updates the controller with the new repeat behavior.
-        /// </summary>
-        private static void OnRepeatBehaviorChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
-        {
-            if (d is not Image image)
-            {
-                return;
-            }
-
-            var controller = GetAnimationController(image);
-            if (controller is not null && e.NewValue is string repeatBehavior)
-            {
-                controller.SetRepeatBehavior(repeatBehavior);
-            }
-        }
-
-        /// <summary>
-        /// Handles changes to the AnimateInDesignMode property.
-        /// Currently just triggers a source reload to apply the setting.
-        /// </summary>
-        private static void OnAnimateInDesignModeChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
-        {
-            if (d is not Image image)
-            {
-                return;
-            }
-
-            // If we're in design mode and this was just enabled, reload the source
-            if (System.ComponentModel.DesignerProperties.GetIsInDesignMode(image) && (bool)e.NewValue)
-            {
-                var sourceUri = GetSourceUri(image);
-                if (!string.IsNullOrWhiteSpace(sourceUri))
+                if (!LooksLikeGif(path, bytes))
                 {
-                    // Re-trigger the source changed handler
-                    OnSourceUriChanged(image, new DependencyPropertyChangedEventArgs(SourceUriProperty, null, sourceUri));
+                    SetStaticImage(image, uri, bytes);
+                    image.RaiseEvent(new RoutedEventArgs(LoadedEvent, image));
+                    return;
+                }
+
+                StartController(image, seqNum, path, bytes);
+            }
+            catch (Exception ex)
+            {
+                image.RaiseEvent(new AnimationErrorEventArgs(image, ex, AnimationErrorKind.Loading));
+            }
+        }
+
+        private static void StartController(Image image, int seqNum, string? path, byte[]? bytes)
+        {
+            WpfControllerBase? controller = null;
+            Action onLoaded = () =>
+            {
+                if (GetSeq(image) != seqNum)
+                {
+                    controller!.Dispose();
+                    return;
+                }
+
+                var animator = new Animator(controller!, image);
+                animator.Error += (s, e) => image.RaiseEvent(e);
+                animator.AnimationStarted += (s, e) => image.RaiseEvent(e);
+                animator.AnimationCompleted += (s, e) => image.RaiseEvent(e);
+
+                ApplyRepeat(controller!, GetRepeatBehavior(image));
+                controller!.SetScalingFilter(GetScalingFilter(image));
+                if (GetCacheFramesInMemory(image))
+                {
+                    controller.CacheAllFrames();
+                }
+
+                SetAnimator(image, animator);
+                image.RaiseEvent(new RoutedEventArgs(LoadedEvent, image));
+                if (GetAutoStart(image))
+                {
+                    animator.Play();
+                }
+            };
+            Action<Exception> onError = ex =>
+            {
+                if (GetSeq(image) == seqNum)
+                {
+                    image.RaiseEvent(new AnimationErrorEventArgs(image, ex, AnimationErrorKind.Loading));
+                }
+            };
+
+            bool gpu = GetRenderMode(image) == GifRenderMode.D3DImage;
+            if (bytes != null)
+            {
+                controller = gpu
+                    ? new GifAnimationControllerD3D(image, bytes, onLoaded, onError)
+                    : new GifAnimationController(image, bytes, onLoaded, onError);
+            }
+            else
+            {
+                controller = gpu
+                    ? new GifAnimationControllerD3D(image, path!, onLoaded, onError)
+                    : new GifAnimationController(image, path!, onLoaded, onError);
+            }
+
+            image.SetValue(ControllerProperty, controller);
+        }
+
+        private static bool LooksLikeGif(string? path, byte[]? bytes)
+        {
+            if (bytes != null)
+            {
+                return GifSourceLoader.IsGif(bytes);
+            }
+
+            try
+            {
+                using (var file = File.OpenRead(path!))
+                {
+                    var header = new byte[3];
+                    return file.Read(header, 0, 3) == 3 && GifSourceLoader.IsGif(header);
                 }
             }
-        }
-
-        private static void OnScalingFilterChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
-        {
-            if (d is not Image image)
+            catch (IOException)
             {
-                return;
-            }
-
-            var controller = GetAnimationController(image);
-            if (controller is not null && e.NewValue is ScalingFilter filter)
-            {
-                controller.SetScalingFilter(filter);
+                // Let the controller report the missing file as a loading error.
+                return true;
             }
         }
 
-        /// <summary>
-        /// Handles changes to the RenderMode property.
-        /// Reloads the source with the new rendering mode.
-        /// </summary>
-        private static void OnRenderModeChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+        /// <summary>Shows a non-GIF source (or the designer preview) as an ordinary static image.</summary>
+        private static void SetStaticImage(Image image, Uri? uri, byte[]? bytes)
         {
-            if (d is not Image image)
+            try
             {
-                return;
-            }
+                var bitmap = new BitmapImage();
+                bitmap.BeginInit();
+                if (bytes != null)
+                {
+                    bitmap.StreamSource = new MemoryStream(bytes);
+                }
+                else if (uri != null)
+                {
+                    bitmap.UriSource = uri;
+                }
 
-            // Reload source to apply new render mode
-            var sourceUri = GetSourceUri(image);
-            if (!string.IsNullOrWhiteSpace(sourceUri))
+                bitmap.CacheOption = BitmapCacheOption.OnLoad;
+                bitmap.EndInit();
+                image.Source = bitmap;
+            }
+            catch
             {
-                OnSourceUriChanged(image, new DependencyPropertyChangedEventArgs(SourceUriProperty, null, sourceUri));
+                image.Source = null;
             }
         }
 
-        /// <summary>
-        /// Handles image unloaded event.
-        /// Disposes the animation controller when the image is removed from the visual tree.
-        /// </summary>
-        private static void OnImageUnloaded(object sender, RoutedEventArgs e)
+        private static Uri? GetAbsoluteUri(Image image)
         {
-            if (sender is not Image image)
+            Uri? uri = GetSourceUri(image);
+            if (uri == null || uri.IsAbsoluteUri)
             {
-                return;
+                return uri;
             }
 
-            image.Unloaded -= OnImageUnloaded;
-            var controller = GetAnimationController(image);
-            if (controller is not null)
+            // Relative to the XAML document when it has a base; otherwise LoadAsync resolves it as a path.
+            Uri? baseUri = ((IUriContext)image).BaseUri;
+            return baseUri != null ? new Uri(baseUri, uri) : uri;
+        }
+
+        private static void ClearAnimator(Image image)
+        {
+            if (image.GetValue(ControllerProperty) is WpfControllerBase controller)
             {
                 controller.Dispose();
-                SetAnimationController(image, null);
+                image.SetValue(ControllerProperty, null);
             }
+
+            SetAnimator(image, null);
+        }
+
+        private static int GetSeq(DependencyObject obj) => (int)obj.GetValue(SeqNumProperty);
+
+        private static int NextSeq(DependencyObject obj)
+        {
+            int next = GetSeq(obj) + 1;
+            obj.SetValue(SeqNumProperty, next);
+            return next;
+        }
+
+        private static void Image_Loaded(object sender, RoutedEventArgs e)
+        {
+            var image = (Image)sender;
+            image.Loaded -= Image_Loaded;
+            InitAnimation(image);
+        }
+
+        private static void Image_Unloaded(object sender, RoutedEventArgs e)
+        {
+            var image = (Image)sender;
+            image.Unloaded -= Image_Unloaded;
+            image.Loaded += Image_Loaded;
+            NextSeq(image);
+            image.Source = null;
+            ClearAnimator(image);
         }
     }
 }
