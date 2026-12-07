@@ -40,7 +40,10 @@ jobs:
 
       - name: D3D9Ex tests (show skips)
         if: runner.os == 'Windows'
-        run: build/tests/Release/GifBolt.Tests.exe "[D3D9Ex]" -r compact -s
+        shell: bash
+        run: |
+          exe=$(find build -name GifBolt.Tests.exe | head -1)
+          "$exe" "[D3D9Ex]"
 
       - name: Gherkin specs
         shell: bash

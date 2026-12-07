@@ -8,9 +8,9 @@
 using System;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Threading;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Threading;
 
 namespace GifBolt.Wpf
 {
@@ -24,12 +24,13 @@ namespace GifBolt.Wpf
     /// </remarks>
     internal sealed class GifAnimationControllerD3D : WpfControllerBase
     {
-        private const int MaxSettlePolls = 20;
+        private const int MaxSettlePolls = 50;  // x 4 ms: how long a late upload or a dropped frame is waited for
 
         private D3DImage? _d3dImage;
         private IntPtr _shownSurface;
         private DispatcherTimer? _settleTimer;
         private int _settlePolls;
+        private int _retryFrame = -1;
 
         /// <summary>
         /// Initializes a new instance of the <see cref="GifAnimationControllerD3D"/> class from a file.
@@ -127,6 +128,14 @@ namespace GifBolt.Wpf
                     IntPtr texturePtr = player.UploadGpuPixels(buffer.DataPointer, buffer.SizeInBytes);
                     if (texturePtr == IntPtr.Zero)
                     {
+                        // Dropped while the GPU was still busy with the previous upload (only once something
+                        // was shown, so a backend that cannot upload at all is not retried): try this frame
+                        // again, or the last frame of a non-looping GIF would never appear.
+                        if (this._shownSurface != IntPtr.Zero && this._settleTimer == null)
+                        {
+                            this.StartSettlePolling(player, frameIndex);
+                        }
+
                         return;
                     }
 
@@ -137,8 +146,9 @@ namespace GifBolt.Wpf
                     // non-looping GIF is not left one frame behind.
                     if (texturePtr == this._shownSurface && this._settleTimer == null)
                     {
-                        this.StartSettlePolling(player);
+                        this.StartSettlePolling(player, -1);
                     }
+
                     this._shownSurface = texturePtr;
                 }
                 finally
@@ -167,12 +177,19 @@ namespace GifBolt.Wpf
             }
         }
 
-        private void StartSettlePolling(GifPlayer player)
+        private void StartSettlePolling(GifPlayer player, int retryFrame)
         {
             this._settlePolls = 0;
+            this._retryFrame = retryFrame;
             this._settleTimer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(4) };
             this._settleTimer.Tick += (s, e) =>
             {
+                if (this._retryFrame >= 0)
+                {
+                    this.RetryDroppedFrame(player);
+                    return;
+                }
+
                 IntPtr surface = this.IsDisposed || this._d3dImage == null ? IntPtr.Zero : player.GetGpuStreamTexturePtr();
                 bool landed = surface != IntPtr.Zero && surface != this._shownSurface;
                 if (landed)
@@ -188,6 +205,26 @@ namespace GifBolt.Wpf
                 }
             };
             this._settleTimer.Start();
+        }
+
+        private void RetryDroppedFrame(GifPlayer player)
+        {
+            int frame = this._retryFrame;
+            int polls = this._settlePolls + 1;
+            this._settleTimer?.Stop();
+            this._settleTimer = null;
+            if (this.IsDisposed || this._d3dImage == null || polls >= MaxSettlePolls)
+            {
+                return;
+            }
+
+            // RenderFrame restarts the polling (fresh budget) if the frame is dropped again, so the budget is
+            // restored afterwards to keep the total bounded.
+            this.RenderFrame(frame);
+            if (this._settleTimer != null)
+            {
+                this._settlePolls = polls;
+            }
         }
 
         private void OnIsFrontBufferAvailableChanged(object? sender, DependencyPropertyChangedEventArgs e)

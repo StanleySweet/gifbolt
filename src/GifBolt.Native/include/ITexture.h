@@ -50,9 +50,8 @@ class ITexture
     ///          This enables zero-copy interop with platform UI frameworks
     ///          (WPF D3DImage, Avalonia GPU surfaces, etc.).
     /// \remarks The pointer is borrowed: it is not AddRef'd and must not be released. It stays
-    /// valid
-    ///          while the texture lives (D3D9Ex: until the next swap); take your own reference to
-    ///          keep it.
+    ///          valid until the texture is destroyed (D3D9Ex: both surfaces live that long, only
+    ///          the one shown changes); take your own reference to keep it past that.
     virtual void* GetNativeTexturePtr() = 0;
 };
 
