@@ -273,6 +273,15 @@ namespace GifBolt.Internal
                 throw new PlatformNotSupportedException("Unsupported platform for GifBolt.Native");
             }
 
+            // The assembly-aware overload follows the app's deps.json, so it finds runtimes/<rid>/native from the NuGet package.
+            if (NativeLibrary.TryLoad(baseName, typeof(Native).Assembly, null, out _hModule))
+            {
+                NativeLibrary.SetDllImportResolver(
+                    typeof(Native).Assembly,
+                    (name, assembly, path) => name == LibraryName ? _hModule : IntPtr.Zero);
+                return;
+            }
+
             string[] searchPaths = SearchPaths(libraryName, includeArchFolders: false);
 
             DllNotFoundException? lastException = null;
