@@ -298,7 +298,9 @@ namespace GifBolt.Wpf
         private bool IsOnScreen()
         {
             var image = this.Image;
-            if (!image.IsLoaded || !image.IsVisible)
+            // The root visual of a VisualBrush has no parent and IsVisible stays false: WPF cannot say whether the brush is seen, so keep playing.
+            bool brushRoot = VisualTreeHelper.GetParent(image) == null;
+            if (!image.IsLoaded || (!image.IsVisible && !brushRoot))
             {
                 return false;
             }
