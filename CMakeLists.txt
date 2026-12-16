@@ -5,6 +5,10 @@ project(GifBolt VERSION 1.0.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# Static C++ runtime for every target (fetched libraries and tests included): GifBolt.Native must not
+# depend on the msvcp140 of the host app, which can be older than the headers it was built with.
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
 
 # Enable FetchContent
 include(FetchContent)
@@ -50,8 +54,8 @@ target_include_directories(gif PUBLIC ${giflib_SOURCE_DIR})
 # Disable warnings and align runtime for giflib
 if(MSVC)
     # Match GifBolt.Native runtime library
-    set_property(TARGET gif PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
-    set_property(TARGET gif PROPERTY MSVC_RUNTIME_LIBRARY_DEBUG "MultiThreadedDLLDebug")
+    set_property(TARGET gif PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded")
+    set_property(TARGET gif PROPERTY MSVC_RUNTIME_LIBRARY_DEBUG "MultiThreadedDebug")
 
     # Optimization flags
     target_compile_options(gif PRIVATE

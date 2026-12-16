@@ -115,12 +115,12 @@ endif()
 # C++ Runtime
 if(MSVC)
     # Object library
-    set_property(TARGET GifBolt.Native.Objects PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
-    set_property(TARGET GifBolt.Native.Objects PROPERTY MSVC_RUNTIME_LIBRARY_DEBUG "MultiThreadedDLLDebug")
+    set_property(TARGET GifBolt.Native.Objects PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded")
+    set_property(TARGET GifBolt.Native.Objects PROPERTY MSVC_RUNTIME_LIBRARY_DEBUG "MultiThreadedDebug")
 
     # Shared library
-    set_property(TARGET GifBolt.Native PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
-    set_property(TARGET GifBolt.Native PROPERTY MSVC_RUNTIME_LIBRARY_DEBUG "MultiThreadedDLLDebug")
+    set_property(TARGET GifBolt.Native PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded")
+    set_property(TARGET GifBolt.Native PROPERTY MSVC_RUNTIME_LIBRARY_DEBUG "MultiThreadedDebug")
 
     target_compile_options(GifBolt.Native.Objects PRIVATE $<$<CONFIG:Release>:/O2> $<$<CONFIG:Debug>:/RTC1>)
     target_compile_options(GifBolt.Native PRIVATE $<$<CONFIG:Release>:/O2> $<$<CONFIG:Debug>:/RTC1>)

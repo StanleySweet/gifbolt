@@ -22,7 +22,7 @@ target_link_libraries(GifBolt.Tests
 )
 
 # Use dynamic MSVC runtime to match libraries
-set_property(TARGET GifBolt.Tests PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
+set_property(TARGET GifBolt.Tests PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 # Link platform-specific libraries
 if(WIN32)
