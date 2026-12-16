@@ -42,13 +42,31 @@ struct GifFrame
     int32_t transparentIndex;      ///< Index of transparent color (-1 if none)
 };
 
+/// \struct GifSourceFrame
+/// \brief Where one frame sits in the compressed GIF and how it composes; its raster is decoded on demand.
+struct GifSourceFrame
+{
+    uint32_t offsetX = 0;
+    uint32_t offsetY = 0;
+    uint32_t width = 0;
+    uint32_t height = 0;
+    int32_t delayCentiseconds = -1;  ///< -1 when the frame has no Graphics Control Extension
+    DisposalMethod disposal = DisposalMethod::None;
+    int32_t transparentIndex = -1;
+    bool interlaced = false;
+    size_t descriptorOffset = 0;      ///< Byte offset just after the 0x2C image separator
+    std::vector<uint32_t> palette;    ///< Local palette (256 entries, 0xAABBGGRR), empty to use the global one
+};
+
 /// \struct GifSource
 /// \brief A parsed GIF (immutable once built). Decoders created from the same GIF share one, so the
-/// compressed data and rasters exist once; each decoder keeps its own canvas and frame cache.
+/// compressed data exists once; each decoder keeps its own canvas, frame cache and raster buffer.
+/// Rasters are not kept: a 269-frame 897x505 GIF held 76 MB of them in a 32-bit kiosk.
 struct GifSource
 {
-    GifFileType* gif = nullptr;      ///< giflib handle after DGifSlurp
-    std::shared_ptr<void> userData;  ///< Keeps the memory source of giflib callbacks alive
+    std::vector<uint8_t> bytes;           ///< The whole compressed GIF file
+    std::vector<GifSourceFrame> frames;   ///< One entry per image, in file order
+    std::vector<uint32_t> globalPalette;  ///< 256 entries (0xAABBGGRR); opaque black where the map is shorter
     uint32_t frameCount = 0;         ///< Total number of frames
     uint32_t width = 0;              ///< Canvas width
     uint32_t height = 0;             ///< Canvas height
@@ -58,7 +76,7 @@ struct GifSource
     GifSource() = default;
     GifSource(const GifSource&) = delete;
     GifSource& operator=(const GifSource&) = delete;
-    ~GifSource();
+    ~GifSource() = default;
 };
 
 /// \struct FrameRegion
