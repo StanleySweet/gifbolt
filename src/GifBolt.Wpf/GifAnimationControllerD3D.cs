@@ -81,6 +81,8 @@ namespace GifBolt.Wpf
         /// <inheritdoc/>
         protected override void ReleaseVisuals()
         {
+            CompositionTarget.Rendering -= this.OnRetryRendering;
+            this._skippedFrame = -1;
             if (this._d3dImage != null)
             {
                 this._d3dImage.IsFrontBufferAvailableChanged -= this.OnIsFrontBufferAvailableChanged;
@@ -98,8 +100,17 @@ namespace GifBolt.Wpf
         protected override void RenderFrame(int frameIndex)
         {
             GifPlayer? player = this.Player;
-            if (this.IsDisposed || player == null || this._d3dImage == null || !this._d3dImage.IsFrontBufferAvailable)
+            D3DImage? d3dImage = this._d3dImage;
+            if (this.IsDisposed || player == null || d3dImage == null || !d3dImage.IsFrontBufferAvailable)
             {
+                return;
+            }
+
+            // WPF is still copying the last frame: retry at the next render pass, before decoding anything,
+            // rather than block the UI thread or decode the same frame again.
+            if (!d3dImage.TryLock(new Duration(TimeSpan.Zero)))
+            {
+                this.RetryOnNextRender(frameIndex);
                 return;
             }
 
@@ -113,12 +124,10 @@ namespace GifBolt.Wpf
 
                 try
                 {
-                    if (this.IsDisposed || region.Width != player.Width || region.Height != player.Height)
+                    if (!this.IsDisposed && region.Width == player.Width && region.Height == player.Height)
                     {
-                        return;
+                        this.ShowFrame(player, d3dImage, buffer);
                     }
-
-                    this.ShowFrame(player, frameIndex, buffer);
                 }
                 finally
                 {
@@ -129,63 +138,56 @@ namespace GifBolt.Wpf
             {
                 this.OnRenderError(ex);
             }
-        }
-
-        /// <summary>
-        /// One back buffer for the whole life of the image, rewritten under D3DImage.Lock: WPF does not read it
-        /// meanwhile, and SetBackBuffer is only called again when the surface or the front buffer changed.
-        /// </summary>
-        private void ShowFrame(GifPlayer player, int frameIndex, PixelBuffer buffer)
-        {
-            D3DImage d3dImage = this._d3dImage!;
-
-            // WPF is still using the buffer: skip this frame rather than block the UI thread (retried below).
-            if (!d3dImage.TryLock(new Duration(TimeSpan.Zero)))
-            {
-                this.RetryLater(frameIndex);
-                return;
-            }
-
-            try
-            {
-                // The native surface is BGRA32 with alpha, so it goes straight into the D3DImage.
-                IntPtr surface = player.UploadGpuPixels(buffer.DataPointer, buffer.SizeInBytes);
-                if (surface == IntPtr.Zero)
-                {
-                    // The GPU did not finish in time (or no GPU backend): nothing to show for this frame.
-                    return;
-                }
-
-                if (surface != this._backBuffer)
-                {
-                    // D3DImage takes its own reference; the native pointer is borrowed.
-                    d3dImage.SetBackBuffer(D3DResourceType.IDirect3DSurface9, surface);
-                    this._backBuffer = surface;
-                }
-
-                d3dImage.AddDirtyRect(new Int32Rect(0, 0, player.Width, player.Height));
-                this._skippedFrame = -1;
-            }
             finally
             {
                 d3dImage.Unlock();
             }
         }
 
-        private void RetryLater(int frameIndex)
+        /// <summary>
+        /// One back buffer for the whole life of the image, rewritten under D3DImage.Lock: WPF does not read it
+        /// meanwhile, and SetBackBuffer is only called again when the surface or the front buffer changed.
+        /// </summary>
+        private void ShowFrame(GifPlayer player, D3DImage d3dImage, PixelBuffer buffer)
+        {
+            // The native surface is BGRA32 with alpha, so it goes straight into the D3DImage.
+            IntPtr surface = player.UploadGpuPixels(buffer.DataPointer, buffer.SizeInBytes);
+            if (surface == IntPtr.Zero)
+            {
+                // The GPU did not finish in time (or no GPU backend): nothing to show for this frame.
+                return;
+            }
+
+            if (surface != this._backBuffer)
+            {
+                // D3DImage takes its own reference; the native pointer is borrowed.
+                d3dImage.SetBackBuffer(D3DResourceType.IDirect3DSurface9, surface);
+                this._backBuffer = surface;
+            }
+
+            d3dImage.AddDirtyRect(new Int32Rect(0, 0, player.Width, player.Height));
+        }
+
+        private void RetryOnNextRender(int frameIndex)
         {
             // Only the newest skipped frame is retried, so the last frame of a non-looping GIF is not lost.
+            if (this._skippedFrame < 0)
+            {
+                CompositionTarget.Rendering += this.OnRetryRendering;
+            }
+
             this._skippedFrame = frameIndex;
-            this.Image.Dispatcher.BeginInvoke(
-                DispatcherPriority.Render,
-                new Action(() =>
-                {
-                    if (this._skippedFrame == frameIndex && !this.IsDisposed)
-                    {
-                        this._skippedFrame = -1;
-                        this.RenderFrame(frameIndex);
-                    }
-                }));
+        }
+
+        private void OnRetryRendering(object? sender, EventArgs e)
+        {
+            CompositionTarget.Rendering -= this.OnRetryRendering;
+            int frame = this._skippedFrame;
+            this._skippedFrame = -1;
+            if (!this.IsDisposed && this.Player?.CurrentFrame == frame)
+            {
+                this.RenderFrame(frame);
+            }
         }
 
         private void OnIsFrontBufferAvailableChanged(object? sender, DependencyPropertyChangedEventArgs e)
