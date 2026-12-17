@@ -107,9 +107,11 @@ namespace GifBolt.Wpf
             }
 
             // WPF is still copying the last frame: retry at the next render pass, before decoding anything,
-            // rather than block the UI thread or decode the same frame again.
+            // rather than block the UI thread or decode the same frame again. A failed TryLock still counts
+            // as a lock (unlike WriteableBitmap's), so it is released here or the image stays locked for good.
             if (!d3dImage.TryLock(new Duration(TimeSpan.Zero)))
             {
+                d3dImage.Unlock();
                 this.RetryOnNextRender(frameIndex);
                 return;
             }
