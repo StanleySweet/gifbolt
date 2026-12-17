@@ -304,6 +304,21 @@ namespace GifBolt.Wpf
                 return;
             }
 
+            // WritePixels blocks the UI thread until the render thread releases the bitmap (~1 ms a frame in a
+            // busy app, profiled): skip instead, and draw this frame once the bitmap is free unless a newer one came.
+            WriteableBitmap wb = this._writeableBitmap;
+            if (!wb.TryLock(new Duration(TimeSpan.Zero)))
+            {
+                this.Image.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+                {
+                    if (!this.IsDisposed && this.Player?.CurrentFrame == frameIndex)
+                    {
+                        this.RenderFrame(frameIndex);
+                    }
+                }));
+                return;
+            }
+
             // The frame the bitmap shows in full, so the next frame can be written as only what changed.
             int shown = this._bitmapFrame;
             this._bitmapFrame = -1;
@@ -355,6 +370,10 @@ namespace GifBolt.Wpf
             catch (Exception ex)
             {
                 this.OnRenderError(ex);
+            }
+            finally
+            {
+                wb.Unlock();
             }
         }
 
