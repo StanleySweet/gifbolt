@@ -24,13 +24,9 @@ namespace GifBolt.Wpf
     /// </remarks>
     internal sealed class GifAnimationControllerD3D : WpfControllerBase
     {
-        private const int MaxSettlePolls = 50;  // x 4 ms: how long a late upload or a dropped frame is waited for
-
         private D3DImage? _d3dImage;
-        private IntPtr _shownSurface;
-        private DispatcherTimer? _settleTimer;
-        private int _settlePolls;
-        private int _retryFrame = -1;
+        private IntPtr _backBuffer;
+        private int _skippedFrame = -1;
 
         /// <summary>
         /// Initializes a new instance of the <see cref="GifAnimationControllerD3D"/> class from a file.
@@ -85,8 +81,6 @@ namespace GifBolt.Wpf
         /// <inheritdoc/>
         protected override void ReleaseVisuals()
         {
-            this._settleTimer?.Stop();
-            this._settleTimer = null;
             if (this._d3dImage != null)
             {
                 this._d3dImage.IsFrontBufferAvailableChanged -= this.OnIsFrontBufferAvailableChanged;
@@ -124,32 +118,7 @@ namespace GifBolt.Wpf
                         return;
                     }
 
-                    // The native surface is BGRA32 with alpha, so it goes straight into the D3DImage.
-                    IntPtr texturePtr = player.UploadGpuPixels(buffer.DataPointer, buffer.SizeInBytes);
-                    if (texturePtr == IntPtr.Zero)
-                    {
-                        // Dropped while the GPU was still busy with the previous upload (only once something
-                        // was shown, so a backend that cannot upload at all is not retried): try this frame
-                        // again, or the last frame of a non-looping GIF would never appear.
-                        if (this._shownSurface != IntPtr.Zero && this._settleTimer == null)
-                        {
-                            this.StartSettlePolling(player, frameIndex);
-                        }
-
-                        return;
-                    }
-
-                    this.ShowSurface(texturePtr, player.Width, player.Height);
-
-                    // The native surfaces alternate and swap only once the GPU confirms the upload. The same
-                    // surface as before means the swap is late: poll until it lands, so the last frame of a
-                    // non-looping GIF is not left one frame behind.
-                    if (texturePtr == this._shownSurface && this._settleTimer == null)
-                    {
-                        this.StartSettlePolling(player, -1);
-                    }
-
-                    this._shownSurface = texturePtr;
+                    this.ShowFrame(player, frameIndex, buffer);
                 }
                 finally
                 {
@@ -162,75 +131,69 @@ namespace GifBolt.Wpf
             }
         }
 
-        private void ShowSurface(IntPtr surface, int width, int height)
+        /// <summary>
+        /// One back buffer for the whole life of the image, rewritten under D3DImage.Lock: WPF does not read it
+        /// meanwhile, and SetBackBuffer is only called again when the surface or the front buffer changed.
+        /// </summary>
+        private void ShowFrame(GifPlayer player, int frameIndex, PixelBuffer buffer)
         {
-            this._d3dImage!.Lock();
-            try
-            {
-                // D3DImage takes its own reference; the native pointer is borrowed.
-                this._d3dImage.SetBackBuffer(D3DResourceType.IDirect3DSurface9, surface);
-                this._d3dImage.AddDirtyRect(new Int32Rect(0, 0, width, height));
-            }
-            finally
-            {
-                this._d3dImage.Unlock();
-            }
-        }
+            D3DImage d3dImage = this._d3dImage!;
 
-        private void StartSettlePolling(GifPlayer player, int retryFrame)
-        {
-            this._settlePolls = 0;
-            this._retryFrame = retryFrame;
-            this._settleTimer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(4) };
-            this._settleTimer.Tick += (s, e) =>
+            // WPF is still using the buffer: skip this frame rather than block the UI thread (retried below).
+            if (!d3dImage.TryLock(new Duration(TimeSpan.Zero)))
             {
-                if (this._retryFrame >= 0)
-                {
-                    this.RetryDroppedFrame(player);
-                    return;
-                }
-
-                IntPtr surface = this.IsDisposed || this._d3dImage == null ? IntPtr.Zero : player.GetGpuStreamTexturePtr();
-                bool landed = surface != IntPtr.Zero && surface != this._shownSurface;
-                if (landed)
-                {
-                    this.ShowSurface(surface, player.Width, player.Height);
-                    this._shownSurface = surface;
-                }
-
-                if (landed || surface == IntPtr.Zero || ++this._settlePolls >= MaxSettlePolls)
-                {
-                    this._settleTimer?.Stop();
-                    this._settleTimer = null;
-                }
-            };
-            this._settleTimer.Start();
-        }
-
-        private void RetryDroppedFrame(GifPlayer player)
-        {
-            int frame = this._retryFrame;
-            int polls = this._settlePolls + 1;
-            this._settleTimer?.Stop();
-            this._settleTimer = null;
-            if (this.IsDisposed || this._d3dImage == null || polls >= MaxSettlePolls)
-            {
+                this.RetryLater(frameIndex);
                 return;
             }
 
-            // RenderFrame restarts the polling (fresh budget) if the frame is dropped again, so the budget is
-            // restored afterwards to keep the total bounded.
-            this.RenderFrame(frame);
-            if (this._settleTimer != null)
+            try
             {
-                this._settlePolls = polls;
+                // The native surface is BGRA32 with alpha, so it goes straight into the D3DImage.
+                IntPtr surface = player.UploadGpuPixels(buffer.DataPointer, buffer.SizeInBytes);
+                if (surface == IntPtr.Zero)
+                {
+                    // The GPU did not finish in time (or no GPU backend): nothing to show for this frame.
+                    return;
+                }
+
+                if (surface != this._backBuffer)
+                {
+                    // D3DImage takes its own reference; the native pointer is borrowed.
+                    d3dImage.SetBackBuffer(D3DResourceType.IDirect3DSurface9, surface);
+                    this._backBuffer = surface;
+                }
+
+                d3dImage.AddDirtyRect(new Int32Rect(0, 0, player.Width, player.Height));
+                this._skippedFrame = -1;
             }
+            finally
+            {
+                d3dImage.Unlock();
+            }
+        }
+
+        private void RetryLater(int frameIndex)
+        {
+            // Only the newest skipped frame is retried, so the last frame of a non-looping GIF is not lost.
+            this._skippedFrame = frameIndex;
+            this.Image.Dispatcher.BeginInvoke(
+                DispatcherPriority.Render,
+                new Action(() =>
+                {
+                    if (this._skippedFrame == frameIndex && !this.IsDisposed)
+                    {
+                        this._skippedFrame = -1;
+                        this.RenderFrame(frameIndex);
+                    }
+                }));
         }
 
         private void OnIsFrontBufferAvailableChanged(object? sender, DependencyPropertyChangedEventArgs e)
         {
             if (this._d3dImage != null && this._d3dImage.IsFrontBufferAvailable && this.AnimationContext != IntPtr.Zero)
             {
+                // The front buffer is new: the back buffer must be set again.
+                this._backBuffer = IntPtr.Zero;
                 this.RenderFrame(0);
             }
         }

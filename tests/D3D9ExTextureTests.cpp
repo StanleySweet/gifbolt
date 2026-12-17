@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 GifBolt Contributors
 
-// Windows only: D3D9Ex uploads, the reused event query and the bounded wait. The device tests skip
+// Windows only: D3D9Ex uploads, the single surface, the reused event query and the bounded wait. The device tests skip
 // when no D3D9Ex device can be created (the CI runner has a software adapter).
 
 #ifdef _WIN32
@@ -81,7 +81,7 @@ TEST_CASE("Bounded event wait reports done, timeout and failure", "[D3D9Ex]")
     REQUIRE(once.calls == 1);
 }
 
-TEST_CASE("Many create, upload and swap loops reuse the query without leaking or crashing", "[D3D9Ex][Stress]")
+TEST_CASE("Many create and upload loops reuse the query without leaking or crashing", "[D3D9Ex][Stress]")
 {
     Fixture first(0x10);
     if (!first.texture)
@@ -92,23 +92,17 @@ TEST_CASE("Many create, upload and swap loops reuse the query without leaking or
     {
         Fixture f(static_cast<uint8_t>(round));
         REQUIRE(f.texture);
+        void* surface = Displayed(*f.texture);
         for (int frame = 0; frame < 200; ++frame)
         {
             std::fill(f.pixels.begin(), f.pixels.end(), static_cast<uint8_t>(frame));
-            if (!f.texture->Update(f.pixels.data(), f.pixels.size()))
-            {
-                continue;  // dropped while the GPU was busy: allowed
-            }
-            REQUIRE(Displayed(*f.texture) != nullptr);
+            f.texture->Update(f.pixels.data(), f.pixels.size());  // dropped while the GPU was busy: allowed
+            REQUIRE(Displayed(*f.texture) == surface);
         }
-        // A confirmed upload leaves nothing pending once the GPU is idle.
-        f.context->Flush();
-        Displayed(*f.texture);
-        REQUIRE_FALSE(f.texture->IsUploadPending());
     }
 }
 
-TEST_CASE("A confirmed upload swaps the displayed surface", "[D3D9Ex]")
+TEST_CASE("The surface stays the same across uploads, so D3DImage keeps one back buffer", "[D3D9Ex]")
 {
     Fixture f(0x20);
     if (!f.texture)
@@ -116,42 +110,29 @@ TEST_CASE("A confirmed upload swaps the displayed surface", "[D3D9Ex]")
         SKIP("No D3D9Ex device here");
     }
     void* before = Displayed(*f.texture);
+    REQUIRE(before != nullptr);
     REQUIRE(f.texture->Update(f.pixels.data(), f.pixels.size()));
-    f.context->Flush();
-    void* after = Displayed(*f.texture);  // polls the pending upload
-    REQUIRE_FALSE(f.texture->IsUploadPending());
-    REQUIRE(after != before);
+    REQUIRE(Displayed(*f.texture) == before);
 }
 
-TEST_CASE("A timed-out wait does not swap, a failed wait does not swap, a later confirmation does", "[D3D9Ex]")
+TEST_CASE("A timed-out or failed wait drops the frame and a later upload works", "[D3D9Ex]")
 {
     Fixture f(0x30);
     if (!f.texture)
     {
         SKIP("No D3D9Ex device here");
     }
-    void* before = Displayed(*f.texture);
+    void* surface = Displayed(*f.texture);
 
-    // GPU never reports done: the upload stays pending, the old surface stays displayed, the next
-    // frame is dropped rather than written into the unconfirmed surface.
+    // GPU never reports done: the frame is dropped, the surface does not change.
     f.texture->SetForcedQueryResultForTesting(S_FALSE, true);
-    REQUIRE(f.texture->Update(f.pixels.data(), f.pixels.size()));
-    REQUIRE(f.texture->IsUploadPending());
-    REQUIRE(Displayed(*f.texture) == before);
     REQUIRE_FALSE(f.texture->Update(f.pixels.data(), f.pixels.size()));
-    REQUIRE(Displayed(*f.texture) == before);
+    REQUIRE(Displayed(*f.texture) == surface);
 
-    // The GPU confirms: the pending upload shows now.
-    f.texture->SetForcedQueryResultForTesting(S_OK, true);
-    void* confirmed = Displayed(*f.texture);
-    REQUIRE_FALSE(f.texture->IsUploadPending());
-    REQUIRE(confirmed != before);
-
-    // Device lost during the wait: failure reported, nothing swapped.
+    // Device lost during the wait: failure reported.
     f.texture->SetForcedQueryResultForTesting(D3DERR_DEVICELOST, true);
     REQUIRE_FALSE(f.texture->Update(f.pixels.data(), f.pixels.size()));
-    REQUIRE_FALSE(f.texture->IsUploadPending());
-    REQUIRE(Displayed(*f.texture) == confirmed);
+    REQUIRE(Displayed(*f.texture) == surface);
 
     // Recovered: uploads work again.
     f.texture->SetForcedQueryResultForTesting(S_OK, false);
